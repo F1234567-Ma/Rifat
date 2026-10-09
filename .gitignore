@@ -1,0 +1,5 @@
+rsrifat-bot*.zip
+outbound_frames.log
+account.txt.bak
+*.tmp
+.DS_Store

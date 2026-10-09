@@ -1,0 +1,50 @@
+/**
+ * @author RS RIFAT
+ * ! Rebranded and maintained by RS RIFAT. Thank you for using
+ * ! Source: https://github.com/rsrifat
+ * ! If you do not download the source code from the above address, you are using an unknown version and at risk of having your account hacked
+ *
+ * English:
+ * ! Please do not change the below code, it is very important for the project.
+ * It is my motivation to maintain and develop the project for free.
+ * ! If you change it, you will be banned forever
+ * Thank you for using
+ *
+ * Vietnamese:
+ * ! Vui lòng không thay đổi mã bên dưới, nó rất quan trọng đối với dự án.
+ * Nó là động lực để tôi duy trì và phát triển dự án miễn phí.
+ * ! Nếu thay đổi nó, bạn sẽ bị cấm vĩnh viễn
+ * Cảm ơn bạn đã sử dụng
+ */
+
+const { spawn } = require("child_process");
+const log = require("./logger/log.js");
+
+function startProject() {
+	// Use the current Node binary and no shell: passing args with shell:true
+	// triggers Node's DEP0190 deprecation warning and is needlessly unsafe.
+	const child = spawn(process.execPath, ["rsrifat.js"], {
+		cwd: __dirname,
+		stdio: "inherit",
+		shell: false
+	});
+
+	child.on("close", (code) => {
+		if (code == 2) {
+			log.info("Restarting Project...");
+			startProject();
+		}
+	});
+}
+
+startProject();
+const express = require('express');
+const app = express();
+
+app.get('/', (req, res) => {
+  res.send('Bot is running!');
+});
+
+app.listen(3000, () => {
+  console.log('Uptime server running on port 3000');
+});
