@@ -192,7 +192,10 @@ module.exports = function (defaultFuncs, api, ctx) {
             msg.textEffectId || msg.textEffectID ||
             msg.effectName || msg.effect_name || msg.text_effect_name;
         var effectId = toTextEffectId(effectVal);
-        if (effectId) payload0.text_effect_id = effectId;
+        if (effectId) {
+            payload0.text_effect_id = effectId;
+            logger.info("Effect", "text_effect_id=" + effectId + " → thread " + threadID);
+        }
 
         if (msg.attachment) {
             payload0.send_type = 3;

@@ -376,10 +376,11 @@ module.exports = {
       if (stream) {
         return message.reply({
           body: boxMessage,
-          attachment: stream
+          attachment: stream,
+          effect: "sparkles"
         });
       } else {
-        return message.reply(boxMessage);
+        return message.reply({ body: boxMessage, effect: "sparkles" });
       }
       
     } catch (err) {
