@@ -209,21 +209,6 @@ module.exports = function (defaultFuncs, api, ctx) {
             msg.effectName || msg.effect_name || msg.text_effect_name || msg.messageEffect;
         var effectId = toTextEffectId(effectVal);
         if (effectId) form.message_effect_id = effectId;
-        var unifiedEffect = resolveMessageEffect(effectVal);
-        if (unifiedEffect) {
-            form.tags = [{
-                id: unifiedEffect.id,
-                offset: 0,
-                length: (form.body || "").length,
-                type: "message_effect"
-            }];
-            form.message_effects = {
-                effect_id: unifiedEffect.id,
-                effect_unified_id: unifiedEffect.id,
-                effect_type: "MESSAGE_EFFECT",
-                effect_name: unifiedEffect.name
-            };
-        }
 
         if (msg.sticker) {
             form["has_attachment"] = true;

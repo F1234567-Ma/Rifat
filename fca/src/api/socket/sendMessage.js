@@ -210,24 +210,59 @@ module.exports = function (defaultFuncs, api, ctx) {
             msg.effectName || msg.effect_name || msg.text_effect_name || msg.messageEffect;
         var effectId = toTextEffectId(effectVal);
         var unifiedEffect = resolveMessageEffect(effectVal);
+        var effectForm = null;
         if (unifiedEffect) {
-            // Match the Messenger web composer: a tag of type message_effect + message_effects.
-            payload0.tags = [{
-                id: unifiedEffect.id,
-                offset: 0,
-                length: baseBody.length,
-                type: "message_effect"
-            }];
-            payload0.message_effects = JSON.stringify({
-                effect_id: unifiedEffect.id,
-                effect_unified_id: unifiedEffect.id,
-                effect_type: "MESSAGE_EFFECT",
-                effect_name: unifiedEffect.name
-            });
-        }
-        if (effectId) {
+            // Message effects must travel as a full Mercury form (with tags +
+            // message_effects) inside the MQTT task, not as a bare task dict.
+            var mid = utils.generateOfflineThreadingID();
+            effectForm = {
+                client: "mercury",
+                action_type: "ma-type:user-generated-message",
+                author: "fbid:" + ctx.userID,
+                timestamp: Date.now(),
+                timestamp_absolute: "Today",
+                timestamp_relative: "12:00",
+                timestamp_time_passed: "0",
+                is_unread: false,
+                is_cleared: false,
+                is_forward: false,
+                is_filtered_content: false,
+                is_filtered_content_bh: false,
+                is_filtered_content_account: false,
+                is_filtered_content_quasar: false,
+                is_filtered_content_invalid_app: false,
+                is_spoof_warning: false,
+                source: "source:chat:web",
+                "source_tags[0]": "source:chat",
+                body: baseBody,
+                html_body: false,
+                ui_push_phase: "V3",
+                status: "0",
+                offline_threading_id: mid,
+                message_id: mid,
+                threading_id: utils.generateThreadingID(ctx.clientID),
+                manual_retry_cnt: "0",
+                has_attachment: false,
+                signatureID: utils.getGUID().replace(/-/g, "").slice(0, 8),
+                thread_fbid: String(threadID),
+                tags: [{
+                    id: unifiedEffect.id,
+                    offset: 0,
+                    length: baseBody.length,
+                    type: "message_effect"
+                }],
+                message_effects: {
+                    effect_id: unifiedEffect.id,
+                    effect_unified_id: unifiedEffect.id,
+                    effect_type: "MESSAGE_EFFECT",
+                    effect_name: unifiedEffect.name
+                }
+            };
+            if (effectiveReplyTo) effectForm.replied_to_message_id = effectiveReplyTo;
+            logger.info("Effect", "message_effects=" + unifiedEffect.id + " → thread " + threadID);
+        } else if (effectId) {
             payload0.text_effect_id = effectId;
-            logger.info("Effect", (unifiedEffect ? "message_effects=" + unifiedEffect.id + " " : "") + "text_effect_id=" + effectId + " → thread " + threadID);
+            logger.info("Effect", "text_effect_id=" + effectId + " → thread " + threadID);
         }
 
         if (msg.attachment) {
@@ -261,6 +296,28 @@ module.exports = function (defaultFuncs, api, ctx) {
                 }
             }
             if (!payload0.attachment_fbids.length) delete payload0.attachment_fbids;
+        }
+
+        if (effectForm) {
+            // Effect sends mirror the working Mercury-in-MQTT shape exactly.
+            var content = {
+                app_id: '2220391788200892',
+                payload: JSON.stringify({
+                    payload: JSON.stringify(effectForm),
+                    tasks: [{
+                        label: 46,
+                        payload: JSON.stringify(effectForm),
+                        queue_name: String(threadID),
+                        task_id: 0,
+                        failure_count: null
+                    }],
+                    epoch_id: effectForm.offline_threading_id,
+                    version_id: '7553237234719461'
+                }),
+                request_id: requestId,
+                type: 3
+            };
+            return publishLsRequestWithAck(mqttClient, content, requestId, 15000);
         }
 
         var tasks = [
