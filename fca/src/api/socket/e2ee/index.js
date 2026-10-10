@@ -23,12 +23,14 @@ const { decodeIncomingMedia } = require("./mediaDecode");
 const localMediaServer = require("./localMediaServer");
 
 // Native media engine (image/video/audio send, reactions, unsend, markRead,
-// group receive) is ON by default — matches pre-1.0.7 behavior. Set
-// FCA_E2EE_NATIVE=0 to force it off (falls back to the legacy vendor engine)
-// if the native/vendored device-kick conflict described below becomes an
-// issue for your deployment.
+// group receive) conflicts with the vendored E2EE socket: both register the
+// same jidDevice, so Facebook kicks one socket whenever the other connects —
+// an endless Noise-handshake ping-pong that pegs the CPU at 100% and starves
+// normal MQTT command handling. It is therefore OFF by default. Set
+// FCA_E2EE_NATIVE=1 to opt back in (group E2EE receive + native media sends)
+// if you accept the resulting socket churn.
 function _nativeMediaEnabled() {
-    return process.env.FCA_E2EE_NATIVE !== "0";
+    return process.env.FCA_E2EE_NATIVE === "1";
 }
 
 // Simple FIFO-bounded Map.set — evicts the oldest entry once maxSize is

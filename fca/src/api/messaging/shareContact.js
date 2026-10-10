@@ -89,7 +89,7 @@ module.exports = function(defaultFuncs, api, ctx) {
       settled = true;
       clearTimeout(timeout);
       ctx.mqttClient.removeListener("message", handleResponse);
-      callback(null, { success: true });
+      cb(null, { success: true });
     }
     ctx.mqttClient.on("message", handleResponse);
     ctx.mqttClient.publish("/ls_req", form);
