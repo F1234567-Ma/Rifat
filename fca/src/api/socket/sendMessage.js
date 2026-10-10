@@ -300,7 +300,7 @@ module.exports = function (defaultFuncs, api, ctx) {
 
         if (effectForm) {
             // Effect sends mirror the working Mercury-in-MQTT shape exactly.
-            var content = {
+            var effectContent = {
                 app_id: '2220391788200892',
                 payload: JSON.stringify({
                     payload: JSON.stringify(effectForm),
@@ -317,7 +317,16 @@ module.exports = function (defaultFuncs, api, ctx) {
                 request_id: requestId,
                 type: 3
             };
-            return publishLsRequestWithAck(mqttClient, content, requestId, 15000);
+            try {
+                var effectResult = await publishLsRequestWithAck(mqttClient, effectContent, requestId, 15000);
+                logger.info("Effect", "ack ok for thread " + threadID);
+                return effectResult;
+            } catch (effectErr) {
+                // Never swallow the message: if the effect variant is not acked
+                // (stale effect id / server rejection), fall through and send
+                // the plain message so the user still gets a reply.
+                logger.warn("Effect", "send failed, falling back to plain message: " + (effectErr && effectErr.message));
+            }
         }
 
         var tasks = [
