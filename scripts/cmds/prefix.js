@@ -369,7 +369,8 @@ module.exports = {
       try {
         stream = await global.utils.getStreamFromURL(PREFIX_CHECK_GIF);
       } catch (gifErr) {
-        console.error("[prefix.js - GIF error]", gifErr);
+        // GIF host may be offline; not fatal — message is sent without it.
+        console.warn("[prefix.js] GIF unavailable, sending text only:", gifErr.message || gifErr);
         stream = null;
       }
       

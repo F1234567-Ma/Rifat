@@ -22,8 +22,8 @@
     "notes": "true = only bot admins can use commands without prefix | false = everyone must use prefix"
   },
   "e2ee": {
-    "enable": true,
-    "notes": "true = connect E2EE messaging layer on startup | false = skip E2EE entirely, MQTT only"
+    "enable": false,
+    "notes": "false = MQTT only (recommended). The vendored E2EE Noise socket is unstable on its own and reconnects in a loop, which starves the MQTT pump and makes commands stop responding. Only set true if you have a working native E2EE engine."
   },
   "adminOnly": {
     "enable": false,
@@ -38,8 +38,8 @@
     "enable": true,
     "onlyAdmin": true,
     "emojis": [
-      "😡",
-      "🤬"
+      "\ud83d\ude21",
+      "\ud83e\udd2c"
     ],
     "notes": "If enable = true, bot will unsend any message reacted with these emojis. If onlyAdmin = true, only adminBot IDs can trigger it."
   },
