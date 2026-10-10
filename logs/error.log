@@ -1,0 +1,7 @@
+[2026-10-10T02:17:07.561Z] uncaughtException: Error: listen EADDRINUSE: address already in use :::12001
+    at Server.setupListenHandle [as _listen2] (node:net:2328:16)
+    at listenInCluster (node:net:2437:12)
+    at Server.listen (node:net:2562:7)
+    at module.exports (/workspace/project/dashboard/app.js:313:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async /workspace/project/bot/login/login.js:755:11

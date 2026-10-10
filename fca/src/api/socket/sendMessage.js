@@ -11,7 +11,8 @@ var ALLOWED = {
     effect: true, effect_id: true, effectID: true, effectId: true,
     textEffect: true, text_effect: true, text_effect_id: true,
     textEffectId: true, textEffectID: true,
-    effectName: true, effect_name: true, text_effect_name: true
+    effectName: true, effect_name: true, text_effect_name: true,
+    messageEffect: true, message_effect: true
 };
 
 var EMOJI_SIZES = { small: 1, medium: 2, large: 3 };
@@ -42,6 +43,22 @@ function toTextEffectId(effect) {
         return str;
     }
     return null;
+}
+
+// Unified ids used by the Messenger web composer (tags + message_effects).
+var MESSAGE_EFFECTS = {
+    heart: "369239263222822", hearts: "369239263222822", like: "369239263222822",
+    love: "369239383222810", kiss: "369239383222810",
+    celebration: "370940413392601", celebrate: "370940413392601", party: "370940413392601",
+    confetti: "369239343222814", sparkles: "369239343222814", sparkle: "369239343222814",
+    fire: "369239433222805", flame: "369239433222805", hot: "369239433222805"
+};
+
+function resolveMessageEffect(effect) {
+    if (typeof effect !== "string") return null;
+    var key = effect.trim().toLowerCase();
+    var id = MESSAGE_EFFECTS[key];
+    return id ? { id: id, name: key } : null;
 }
 
 function toEmojiSize(size) {
@@ -145,18 +162,18 @@ module.exports = function (defaultFuncs, api, ctx) {
 
         var baseBody = msg.body != null ? String(msg.body) : "";
         var requestId = Math.floor(100 + Math.random() * 900);
-        var epoch = (BigInt(Date.now()) << 22n).toString();
+        var epoch = (BigInt(Date.now()) * BigInt(4194304)).toString();
 
         var payload0 = {
             thread_id: String(threadID),
             otid: utils.generateOfflineThreadingID(),
-            source: 2097153,
+            source: 0,
             send_type: 1,
             sync_group: 1,
             mark_thread_read: 1,
             text: baseBody === "" ? null : baseBody,
-            initiating_source: 0,
-            skip_url_preview_gen: 1,
+            initiating_source: 1,
+            skip_url_preview_gen: 0,
             text_has_links: hasLinks(baseBody) ? 1 : 0,
             multitab_env: 0,
             metadata_dataclass: JSON.stringify({ media_accessibility_metadata: { alt_text: null } })
@@ -190,11 +207,27 @@ module.exports = function (defaultFuncs, api, ctx) {
         var effectVal = msg.effect || msg.effect_id || msg.effectID || msg.effectId ||
             msg.textEffect || msg.text_effect || msg.text_effect_id ||
             msg.textEffectId || msg.textEffectID ||
-            msg.effectName || msg.effect_name || msg.text_effect_name;
+            msg.effectName || msg.effect_name || msg.text_effect_name || msg.messageEffect;
         var effectId = toTextEffectId(effectVal);
+        var unifiedEffect = resolveMessageEffect(effectVal);
+        if (unifiedEffect) {
+            // Match the Messenger web composer: a tag of type message_effect + message_effects.
+            payload0.tags = [{
+                id: unifiedEffect.id,
+                offset: 0,
+                length: baseBody.length,
+                type: "message_effect"
+            }];
+            payload0.message_effects = JSON.stringify({
+                effect_id: unifiedEffect.id,
+                effect_unified_id: unifiedEffect.id,
+                effect_type: "MESSAGE_EFFECT",
+                effect_name: unifiedEffect.name
+            });
+        }
         if (effectId) {
             payload0.text_effect_id = effectId;
-            logger.info("Effect", "text_effect_id=" + effectId + " → thread " + threadID);
+            logger.info("Effect", (unifiedEffect ? "message_effects=" + unifiedEffect.id + " " : "") + "text_effect_id=" + effectId + " → thread " + threadID);
         }
 
         if (msg.attachment) {
@@ -235,7 +268,7 @@ module.exports = function (defaultFuncs, api, ctx) {
                 label: '46',
                 payload: JSON.stringify(payload0),
                 queue_name: String(threadID),
-                task_id: 400,
+                task_id: 0,
                 failure_count: null
             },
             {
@@ -246,7 +279,7 @@ module.exports = function (defaultFuncs, api, ctx) {
                     sync_group: 1
                 }),
                 queue_name: String(threadID),
-                task_id: 401,
+                task_id: 1,
                 failure_count: null
             }
         ];
@@ -256,8 +289,8 @@ module.exports = function (defaultFuncs, api, ctx) {
             payload: JSON.stringify({
                 tasks: tasks,
                 epoch_id: epoch,
-                version_id: '24804310205905615',
-                data_trace_id: '#' + Buffer.from(String(Math.random())).toString('base64').replace(/=+$/, '')
+                version_id: '6120284488008082',
+                data_trace_id: null
             }),
             request_id: requestId,
             type: 3

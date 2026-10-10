@@ -40,6 +40,24 @@ function toTextEffectId(effect) {
     return null;
 }
 
+// Unified message-effect ids used by the web composer (tags + message_effects).
+var MESSAGE_EFFECTS = {
+    heart: "369239263222822", hearts: "369239263222822", like: "369239263222822",
+    love: "369239383222810", kiss: "369239383222810",
+    celebration: "370940413392601", celebrate: "370940413392601", party: "370940413392601",
+    confetti: "369239343222814", sparkles: "369239343222814", sparkle: "369239343222814",
+    fire: "369239433222805", flame: "369239433222805", hot: "369239433222805"
+};
+
+function resolveMessageEffect(effect) {
+    if (effect === null || effect === undefined) return null;
+    if (typeof effect !== "string") return null;
+    var key = effect.trim().toLowerCase();
+    var id = MESSAGE_EFFECTS[key];
+    if (!id) return null;
+    return { id: id, name: key };
+}
+
 module.exports = function (defaultFuncs, api, ctx) {
 
     function uploadAttachment(attachments, callback) {
@@ -188,9 +206,24 @@ module.exports = function (defaultFuncs, api, ctx) {
         var effectVal = msg.effect || msg.effect_id || msg.effectID || msg.effectId ||
             msg.textEffect || msg.text_effect || msg.text_effect_id ||
             msg.textEffectId || msg.textEffectID ||
-            msg.effectName || msg.effect_name || msg.text_effect_name;
+            msg.effectName || msg.effect_name || msg.text_effect_name || msg.messageEffect;
         var effectId = toTextEffectId(effectVal);
         if (effectId) form.message_effect_id = effectId;
+        var unifiedEffect = resolveMessageEffect(effectVal);
+        if (unifiedEffect) {
+            form.tags = [{
+                id: unifiedEffect.id,
+                offset: 0,
+                length: (form.body || "").length,
+                type: "message_effect"
+            }];
+            form.message_effects = {
+                effect_id: unifiedEffect.id,
+                effect_unified_id: unifiedEffect.id,
+                effect_type: "MESSAGE_EFFECT",
+                effect_name: unifiedEffect.name
+            };
+        }
 
         if (msg.sticker) {
             form["has_attachment"] = true;
