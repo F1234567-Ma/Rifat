@@ -1,7 +1,7 @@
 {
-  "name": "@goatbot/fca",
+  "name": "rs-rifat",
   "version": "3.0.0",
-  "description": "Facebook Chat API by EryXenX | Stable \u2022 Auto Re-login \u2022 Full E2EE Support \u2014 send messages, media, reactions & more in encrypted chats, hassle-free",
+  "description": "Facebook Chat API by R S Rifat | Stable • Auto Re-login • Full E2EE Support — send messages, media, reactions & more in encrypted chats, hassle-free",
   "main": "index.js",
   "types": "index.d.ts",
   "exports": {
@@ -29,7 +29,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/EryXenX/fca-eryxenx.git"
+    "url": "git+https://github.com/rs-rifat/rs-rifat.git"
   },
   "keywords": [
     "facebook",
@@ -39,25 +39,19 @@
     "bot",
     "unofficial",
     "fca",
-    "fca-eryxenx",
-    "eryxenx"
+    "rs-rifat"
   ],
-  "author": "R S Rifat (based on @eryxenx/fca, MIT)",
+  "author": "R S Rifat",
   "contributors": [
     {
-      "name": "EryXenX",
-      "url": "https://github.com/EryXenX"
-    },
-    {
-      "name": "DongDev (Original)",
-      "url": "https://github.com/dongp06"
+      "name": "R S Rifat"
     }
   ],
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/EryXenX/fca-eryxenx/issues"
+    "url": "https://github.com/rs-rifat/rs-rifat/issues"
   },
-  "homepage": "https://github.com/EryXenX/fca-eryxenx#readme",
+  "homepage": "https://github.com/rs-rifat/rs-rifat#readme",
   "engines": {
     "node": ">=12.0.0"
   },

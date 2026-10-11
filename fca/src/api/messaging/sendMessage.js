@@ -1,6 +1,6 @@
 /**
- * Create by Donix-VN (DongDev)
- * Modified by EryXenX
+ * Create by Donix-VN (R S Rifat)
+ * Modified by R S Rifat
  * Don't change credit
  * Send a message using MQTT.
  * @param {string} text - The text of the message to send.

@@ -1,0 +1,15 @@
+node_modules/
+account.txt
+data/
+backups/
+logs/
+.nexca/
+outbound_frames.log
+.env
+*.log
+scripts/cmds/cache/
+scripts/cmds/tmp/
+scripts/events/tmp/
+scripts/events/data/
+scripts/tmp/
+Fca_Database/

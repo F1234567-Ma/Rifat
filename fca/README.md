@@ -1,11 +1,11 @@
 <div align="center">
 
-# 💬 @eryxenx/fca
+# 💬 rs-rifat
 
 **Unofficial Facebook Messenger Bot API for Node.js**
 NEXCA MQTT · Signal Protocol E2EE (mautrix-go powered) · sessionGuard · 90+ API Methods · Zero TypeScript
 
-[![npm](https://img.shields.io/npm/v/@eryxenx/fca?color=blue)](https://www.npmjs.com/package/@eryxenx/fca)
+[![npm](https://img.shields.io/npm/v/rs-rifat?color=blue)](https://www.npmjs.com/package/rs-rifat)
 [![license](https://img.shields.io/badge/license-MIT-green)](./LICENSE-MIT)
 [![node](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
 
@@ -15,7 +15,7 @@ NEXCA MQTT · Signal Protocol E2EE (mautrix-go powered) · sessionGuard · 90+ A
 
 ---
 
-## ⚡ Why @eryxenx/fca?
+## ⚡ Why rs-rifat?
 
 - ✅ **NEXCA MQTT** — stable connection core, autoReconnect, jitter
 - ✅ **Signal Protocol E2EE** — Facebook real encrypted conversations support. Reliable media/reaction/unsend delivery is powered by a bundled **mautrix-go / mautrix-meta** native engine (© Tulir Asokan, MPL-2.0) — NEXCA's own hand-written E2EE encoder produced protocol-valid messages that Facebook accepted but Messenger clients failed to render for attachments/reactions/unsend, so this fork routes those through the native engine instead. Text messaging still uses the original engine (already reliable). The native engine is opt-in (`FCA_E2EE_NATIVE=1`) — see [Native media engine](#native-media-engine).
@@ -49,7 +49,7 @@ NEXCA MQTT · Signal Protocol E2EE (mautrix-go powered) · sessionGuard · 90+ A
 ## 📦 Installation
 
 ```bash
-npm install @eryxenx/fca
+npm install rs-rifat
 ```
 
 Node.js >= 20 required.
@@ -65,7 +65,7 @@ The E2EE socket's User-Agent defaults to desktop Windows Chrome 139 to match the
 ### Classic (GoatBot compatible)
 
 ```javascript
-const login = require("@eryxenx/fca");
+const login = require("rs-rifat");
 
 login({ appState: require("./account.json") }, { listenEvents: true }, (err, api) => {
   if (err) throw err;
@@ -109,7 +109,7 @@ login({ appState: require("./account.json") }, { listenEvents: true }, (err, api
 ### GoatBot login.js
 
 ```javascript
-const login = require("@eryxenx/fca");
+const login = require("rs-rifat");
 
 login({ appState }, options, (err, api) => {
   if (err) return;
@@ -119,7 +119,7 @@ login({ appState }, options, (err, api) => {
     debounce: 30 * 1000
   });
 
-  // Nothing else needed for E2EE — it auto-connects inside @eryxenx/fca
+  // Nothing else needed for E2EE — it auto-connects inside rs-rifat
   // right after login. Do NOT call api.connectE2EE() here.
 
   api.listenMqtt(callback);
@@ -189,8 +189,8 @@ Sending image/video/audio/document attachments, reactions, and unsend in E2EE th
 - Set `FCA_E2EE_NATIVE=1` in the environment to enable the native engine. With it on you get E2EE group text receive/send, native media sends, native reactions/unsend/edit/markRead — but you also accept the device-kick socket churn described above (the JS engine reconnects with exponential backoff, so it stays usable, just noisy).
 - With it off (default): E2EE DM text + DM media work through the vendored engine. E2EE **group** send/receive, and E2EE markRead, are unavailable; reactions/unsend/edit in E2EE DMs fall back to the vendored engine.
 
-- Text messages always use @eryxenx/fca's own E2EE engine (already reliable, no native dependency).
-- If the native engine fails to load or a send fails (unsupported platform, binary mismatch, etc.), @eryxenx/fca automatically falls back to its own engine and logs `[native-media] ... falling back to legacy vendor engine`.
+- Text messages always use rs-rifat's own E2EE engine (already reliable, no native dependency).
+- If the native engine fails to load or a send fails (unsupported platform, binary mismatch, etc.), rs-rifat automatically falls back to its own engine and logs `[native-media] ... falling back to legacy vendor engine`.
 - See `src/api/socket/e2ee/native/NOTICE.md` for the required MPL-2.0 attribution to the upstream mautrix-go/mautrix-meta project (© Tulir Asokan and contributors) — do not remove it if you redistribute this fork.
 
 ### Receiving E2EE media (attachments & replies)
@@ -245,7 +245,7 @@ By default, only messages starting with one of the `commands` prefixes are
 treated as commands — everything else (plain chat) passes through
 untouched, with no delay and no typing indicator.
 
-If `global.GoatBot` is present (i.e. running under GoatBot-Pro), the
+If `global.GoatBot` is present (i.e. running under GoatBot v3), the
 humanizer **automatically** also treats these as commands, with zero
 config needed:
 
@@ -352,7 +352,7 @@ console.log(result.sent.length + "/" + result.total + " delivered");
 Discord.js/Telegraf style high-level bot class.
 
 ```javascript
-const { createMessengerBot } = require("@eryxenx/fca");
+const { createMessengerBot } = require("rs-rifat");
 
 const bot = await createMessengerBot(
   { appState: require("./account.json") },
@@ -373,7 +373,7 @@ await bot.launch({ stopOnSignals: true });
 Namespaced facade grouping all API methods by domain.
 
 ```javascript
-const { createFcaClient } = require("@eryxenx/fca");
+const { createFcaClient } = require("rs-rifat");
 const client = createFcaClient(api);
 
 await client.messages.send("Hello!", threadID);
@@ -534,7 +534,7 @@ api.uploadImageToImgbb(imageUrl);
 
 MIT License
 
-**@eryxenx/fca** by [EryXenX (Mohammad Akash)](https://github.com/EryXenX)
+**rs-rifat** by [R S Rifat (R S Rifat)](https://github.com/R S Rifat)
 
 > The E2EE native media engine (`src/api/socket/e2ee/native/`) bundles a
 > precompiled binary built from **mautrix-go** / **mautrix-meta**, © Tulir
@@ -549,6 +549,6 @@ NEXCA MQTT core by [Deku](https://github.com/dekuzxc) — MIT License
 
 <div align="center">
 
-Made with ❤️ by EryXenX
+Made with ❤️ by R S Rifat
 
 </div>
