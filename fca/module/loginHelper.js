@@ -1133,7 +1133,7 @@ function loginHelper(appState, Cookie, email, password, globalOptions, callback)
               logger(`Database connection failed: ${errorMsg}`, "warn");
             }
           });
-        logger("⚡ fca-eryxenx | Powered by EryXenX | github.com/EryXenX", "info");
+        logger("⚡ rs-rifat | Powered by R S Rifat | github.com/R S Rifat", "info");
         const emitter = new EventEmitter();
         const ctxMain = {
           userID,
@@ -1367,8 +1367,8 @@ function loginHelper(appState, Cookie, email, password, globalOptions, callback)
 
         try {
           // Version-update notice removed — it was comparing against
-          // "fca-eryxenx" on the public npm registry, an unrelated
-          // package (this fork ships as @eryxenx/fca), so it always
+          // "rs-rifat" on the public npm registry, an unrelated
+          // package (this fork ships as rs-rifat), so it always
           // produced a bogus/misleading version diff.
         } catch (_) {}
         logger("🚀 Login successful! Bot is ready.");

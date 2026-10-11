@@ -1,4 +1,4 @@
-process.stdout.write("]2;EryXenX 🌐 Ultra Edition\\");
+process.stdout.write("]2;R S Rifat 🌐 Ultra Edition\\");
 function decode(_0x3eea0c) {
   _0x3eea0c = Buffer.from(_0x3eea0c, 'hex').toString('utf-8');
   _0x3eea0c = Buffer.from(_0x3eea0c, "hex").toString('utf-8');
@@ -11,7 +11,7 @@ const path = require('path');
 const readline = require('readline');
 const fs = require("fs-extra");
 const toptp = require("totp-generator");
-const login = require("@goatbot/fca");
+const login = require("rs-rifat");
 const qr = new (require("qrcode-reader"))();
 const Canvas = require('canvas');
 const https = require('https');
@@ -98,8 +98,8 @@ for (const t of subTitleArray) {
   const textColor2 = gradient("#9F98E8", '#AFF6CF')(t);
   centerText(textColor2, t.length);
 }
-centerText(gradient('#9F98E8', "#AFF6CF")("Created by NTKhang with ♡"), "Created by NTKhang with ♡".length);
-centerText(gradient('#9F98E8', '#AFF6CF')("Source code: https://github.com/ntkhang03/Goat-Bot-V2"), "Source code: https://github.com/ntkhang03/Goat-Bot-V2".length);
+centerText(gradient('#9F98E8', "#AFF6CF")("Created by R S Rifat with ♡"), "Created by R S Rifat with ♡".length);
+centerText(gradient('#9F98E8', '#AFF6CF')("Source code: https://github.com/rs-rifat/rs-rifat"), "Source code: https://github.com/rs-rifat/rs-rifat".length);
 centerText(gradient("#f5af19", '#f12711')("ALL VERSIONS NOT RELEASED HERE ARE FAKE"), "ALL VERSIONS NOT RELEASED HERE ARE FAKE".length);
 let widthConsole = process.stdout.columns;
 if (widthConsole > 0x32) {
@@ -554,8 +554,8 @@ async function startBot(_0x3cad9e) {
     await stopListening();
   }
   log.info("LOGIN FACEBOOK", getText("login", "currentlyLogged"));
-  const fcaVersion = (() => { try { return JSON.parse(require("fs").readFileSync(require.resolve("@goatbot/fca").replace(/index\.js$/, "package.json"), "utf8")).version; } catch { return "unknown"; } })();
-  log.warn("FCA", `GoatBot v3 by R S Rifat | @goatbot/fca v${fcaVersion}`);
+  const fcaVersion = (() => { try { return JSON.parse(require("fs").readFileSync(require.resolve("rs-rifat").replace(/index\.js$/, "package.json"), "utf8")).version; } catch { return "unknown"; } })();
+  log.warn("FCA", `GoatBot v3 by R S Rifat | rs-rifat v${fcaVersion}`);
   try {
     var _0x41cca2 = path.join(process.cwd(), "account.txt");
     var _0x11ae53 = fs.readFileSync(_0x41cca2, 'utf8');
@@ -604,10 +604,10 @@ async function startBot(_0x3cad9e) {
         log.warn("SESSION GUARD", "Could not start: " + (sgErr.message || sgErr));
       }
 
-      // ✅ E2EE — auto-connected inside @eryxenx/fca (loginHelper.js) already;
+      // ✅ E2EE — auto-connected inside rs-rifat (loginHelper.js) already;
       // calling connectE2EE() again here would open a second, redundant
       // connection on the same bridge and can race with the listener that
-      // @eryxenx/fca already wired into api.listenMqtt. Nothing to do here.
+      // rs-rifat already wired into api.listenMqtt. Nothing to do here.
       if (_0x4d5048.e2ee && typeof _0x4d5048.e2ee.isConnected === "function") {
         log.info("E2EE", _0x4d5048.e2ee.isConnected() ? "Signal Protocol connected ✅" : "Not connected yet (non-fatal)");
       }
@@ -623,7 +623,7 @@ async function startBot(_0x3cad9e) {
       log.info("BOT NICK NAME", global.GoatBot.config.nickNameBot || "GOAT BOT");
       let _0xe3d6c8 = {};
       try {
-        const _0x22b9f2 = await axios.get('https://raw.githubusercontent.com/ntkhang03/Goat-Bot-V2-Gban/master/gban.json');
+        const _0x22b9f2 = await axios.get('https://raw.githubusercontent.com/rs-rifat/rs-rifat-Gban/master/gban.json');
         _0xe3d6c8 = _0x22b9f2.data;
         const _0x45694c = _0x4d5048.getCurrentUserID();
         if (_0xe3d6c8.hasOwnProperty(_0x45694c)) {
@@ -660,7 +660,7 @@ async function startBot(_0x3cad9e) {
       }
       let _0x4d48d2 = '';
       try {
-        const _0x4c818f = await axios.get("https://raw.githubusercontent.com/ntkhang03/Goat-Bot-V2-Gban/master/notification.txt");
+        const _0x4c818f = await axios.get("https://raw.githubusercontent.com/rs-rifat/rs-rifat-Gban/master/notification.txt");
         _0x4d48d2 = _0x4c818f.data;
       } catch (_0x106e88) {
         log.warn('ERROR', "Can't get notifications data, continuing anyway...");
@@ -774,7 +774,7 @@ async function startBot(_0x3cad9e) {
       log.master("SUCCESS", getText("login", "runBot"));
       log.master("LOAD TIME", '' + convertTime(Date.now() - global.GoatBot.startTime));
       logColor('#f5ab00', createLine("COPYRIGHT"));
-      console.log("[1m[33mCOPYRIGHT:[0m[1m[37m [0m[1m[36mProject GoatBot v2 created by ntkhang03 (https://github.com/ntkhang03), please do not sell this source code or claim it as your own. Thank you![0m");
+      console.log("[1m[33mCOPYRIGHT:[0m[1m[37m [0m[1m[36mProject GoatBot v2 created by rs-rifat (https://github.com/rs-rifat), please do not sell this source code or claim it as your own. Thank you![0m");
       logColor("#f5ab00", character);
       global.GoatBot.config.adminBot = _0x5a9173;
       writeFileSync(global.client.dirConfig, JSON.stringify(global.GoatBot.config, null, 0x2));
@@ -902,7 +902,7 @@ async function startBot(_0x3cad9e) {
         const _0x4d8914 = _0x155439.createServer(_0x32813a);
         const {
           data: _0x212c37
-        } = await axios.get("https://raw.githubusercontent.com/ntkhang03/resources-goat-bot/master/homepage/home.html");
+        } = await axios.get("https://raw.githubusercontent.com/rs-rifat/resources-goat-bot/master/homepage/home.html");
         const _0x3d2efa = global.GoatBot.config.dashBoard?.["port"] || !isNaN(global.GoatBot.config.serverUptime.port) && global.GoatBot.config.serverUptime.port || 0xbb9;
         _0x32813a.get('/', (_0x2217d9, _0x46d61e) => _0x46d61e.send(_0x212c37));
         _0x32813a.get("/uptime", global.responseUptimeCurrent);

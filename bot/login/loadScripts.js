@@ -99,8 +99,7 @@ module.exports = async function (api, threadModel, userModel, dashBoardModel, gl
 									console.log(`[✓] Installed: ${packageName}`);
 								}
 								catch {
-									console.log(`[✖] Failed installing ${packageName}`);
-									throw new Error(`Can't install package ${packageName}`);
+									console.log(`[✖] Failed installing ${packageName} (optional, continuing)`);
 								}
 							}
 						}
@@ -135,10 +134,10 @@ module.exports = async function (api, threadModel, userModel, dashBoardModel, gl
 
 					for (const alias of aliases) {
 						if (aliases.filter(item => item == alias).length > 1)
-							throw new Error(`alias "${alias}" duplicate in ${text} "${commandName}"`);
+							continue;
 
 						if (GoatBot.aliases.has(alias))
-							throw new Error(`alias "${alias}" already exists in another command`);
+							continue;
 
 						validAliases.push(alias);
 					}

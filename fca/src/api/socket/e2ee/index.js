@@ -5,7 +5,7 @@
  *
  * Wraps the `fb-messenger-e2ee` npm package (real dependency, not a bundled
  * vendor copy) and exposes it through NEXCA's own api.e2ee / connectE2EE /
- * listenE2EE surface, so the rest of fca-eryxenx and GoatBot never need to
+ * listenE2EE surface, so the rest of rs-rifat and GoatBot never need to
  * know which E2EE engine is underneath.
  *
 
@@ -52,7 +52,7 @@ function loadFBClient() {
         //   1. fb-messenger-e2ee is NOT published on the npm registry — only
         //      available as TypeScript source on GitHub.
         //   2. Depending on it as a git/file dependency nested inside
-        //      fca-eryxenx (itself installed via `github:` in GoatBot-Pro)
+        //      rs-rifat (itself installed via `github:` in GoatBot v3)
         //      is unreliable — npm does not consistently build nested
         //      non-registry dependencies during a git-dependency install.
         // Shipping plain compiled JS here means zero build step is needed

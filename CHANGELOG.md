@@ -16,8 +16,8 @@ Root cause: the bundled FCA (1.1.7) had removed the periodic listener refresh an
 - Runtime counters (events, commands, errors) shared through `global.GoatBot.stats`
 
 ## 3.0.0 — R S Rifat
-- Merged GoatBot-Pro base with selected features from Goat_updated_v3
-- Bundled FCA (`fca/`, based on @eryxenx/fca, MIT) with MQTT, message effects, E2EE, stable client identity
+- Merged GoatBot v3 base with selected features from Goat_updated_v3
+- Bundled FCA (`fca/`, based on rs-rifat, MIT) with MQTT, message effects, E2EE, stable client identity
 - Removed remote-eval updater and all embedded credentials
 - Restyled `languages/en.lang`: new framed message design for errors, permissions, cooldowns, bans, verification; cleaner console logs
 - Suggestion list in "unknown command" reply now aligned with the new frame

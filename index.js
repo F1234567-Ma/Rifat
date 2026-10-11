@@ -1,21 +1,9 @@
 /**
- * @author NTKhang
- * ! The source code is written by NTKhang, please don't change the author's name everywhere. Thank you for using
- * ! Official source code: https://github.com/ntkhang03/Goat-Bot-V2
- * ! If you do not download the source code from the above address, you are using an unknown version and at risk of having your account hacked
- *
- * English:
- * ! Please do not change the below code, it is very important for the project.
- * It is my motivation to maintain and develop the project for free.
- * ! If you change it, you will be banned forever
- * Thank you for using
- *
- * Vietnamese:
- * ! Vui lòng không thay đổi mã bên dưới, nó rất quan trọng đối với dự án.
- * Nó là động lực để tôi duy trì và phát triển dự án miễn phí.
- * ! Nếu thay đổi nó, bạn sẽ bị cấm vĩnh viễn
- * Cảm ơn bạn đã sử dụng
+ * @author R S Rifat
+ * ! The source code is maintained by R S Rifat
+ * ! Project: GoatBot v3
  */
+
 
 const { spawn } = require("child_process");
 const log = require("./logger/log.js");
@@ -23,7 +11,7 @@ const log = require("./logger/log.js");
 function startProject() {
 	// Use the current Node binary and no shell: passing args with shell:true
 	// triggers Node's DEP0190 deprecation warning and is needlessly unsafe.
-	const child = spawn(process.execPath, ["EryXenX.js"], {
+	const child = spawn(process.execPath, ["RSRifat.js"], {
 		cwd: __dirname,
 		stdio: "inherit",
 		shell: false

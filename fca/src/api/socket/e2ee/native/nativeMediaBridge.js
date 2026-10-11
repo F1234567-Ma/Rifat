@@ -6,7 +6,7 @@
  * Upstream: https://github.com/mautrix/go, https://github.com/mautrix/meta
  * License:  https://www.mozilla.org/en-US/MPL/2.0/
  *
- * fca-eryxenx's own hand-written Signal/Noise media encoder (vendor/fme)
+ * rs-rifat's own hand-written Signal/Noise media encoder (vendor/fme)
  * sends E2EE image/video/audio/document messages that Facebook's server
  * accepts (valid messageId + CDN path returned) but that the real Messenger
  * client silently fails to render — the reverse-engineered .proto schema
@@ -16,7 +16,7 @@
  * mautrix-go/mautrix-meta (a maintained, protocol-accurate Go implementation
  * of the same E2EE stack) via the `koffi` FFI, exactly like the reference
  * "stfca" package does. Only MEDIA sending is routed through here — text
- * messages keep using fca-eryxenx's existing, already-working E2EE path.
+ * messages keep using rs-rifat's existing, already-working E2EE path.
  */
 
 const path = require("path");
@@ -101,7 +101,7 @@ let _connected = false;
  * on every reconnect was never releasing the old handle fast enough and
  * leaked native memory over a multi-hour uptime — reusing the instance and
  * just re-calling .connect() avoids that entirely.
- * @param {Array} appState fca-eryxenx's appState (from api.getAppState())
+ * @param {Array} appState rs-rifat's appState (from api.getAppState())
  */
 async function getClient(appState) {
     if (_connected && _clientInstance) return _clientInstance;
@@ -194,7 +194,7 @@ async function sendMedia(appState, chatJid, mediaType, data, mimeType, opts) {
     const client = await getClient(appState);
     opts = opts || {};
 
-    // Native client needs a full JID (id@server). fca-eryxenx normalizes
+    // Native client needs a full JID (id@server). rs-rifat normalizes
     // E2EE thread ids down to bare numeric strings for GoatBot's benefit,
     // so re-attach the domain here if it's missing — groups use "@g.us",
     // DMs use "@msgr". Using the wrong domain makes native try to look up

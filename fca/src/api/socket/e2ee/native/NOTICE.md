@@ -16,12 +16,12 @@ https://www.mozilla.org/en-US/MPL/2.0/
 into the compiled binary, adapted from the same upstream project's Node
 bindings.
 
-fca-eryxenx uses this native engine only for sending E2EE media attachments
+rs-rifat uses this native engine only for sending E2EE media attachments
 (images/video/audio/documents) in end-to-end encrypted Messenger threads,
 because the project's own hand-written Signal Protocol media encoder
 (`../vendor/fme`) produces payloads that Facebook's servers accept but that
 Messenger clients fail to render. Text messages and all non-media E2EE
-functionality continue to use fca-eryxenx's original implementation.
+functionality continue to use rs-rifat's original implementation.
 
 In accordance with MPL-2.0 §3.3, this NOTICE file must be preserved and
 distributed alongside these files, and any modifications to the covered
