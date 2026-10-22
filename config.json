@@ -174,5 +174,9 @@
     "intervalHours": 6,
     "keep": 5,
     "notes": "Copies database/data/data.sqlite to backups/ every N hours (sqlite only)."
+  },
+  "miraxAi": {
+    "apiKey": "mimg_34c851f36c00e84d3378b080e81191e0cd1039ac",
+    "notes": "MiraX AI API key. Get it from Telegram @miraxAi_bot."
   }
 }
