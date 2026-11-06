@@ -54,6 +54,22 @@ function setOptions(globalOptions, options) {
         }
         break;
       }
+      case "accessToken":
+      case "messengerAccessToken": {
+        if (typeof options[key] === "string" && options[key].trim()) {
+          globalOptions[key] = options[key].trim().replace(/^OAuth\s+/i, "");
+        } else {
+          delete globalOptions[key];
+        }
+        break;
+      }
+      case "mobileUserAgent":
+      case "bloksVersionId":
+      case "countryCode": {
+        if (typeof options[key] === "string" && options[key]) globalOptions[key] = options[key];
+        else delete globalOptions[key];
+        break;
+      }
       case "mqttCycleMinutes":
       case "mqttIdleMinutes": {
         const n = Number(options[key]);

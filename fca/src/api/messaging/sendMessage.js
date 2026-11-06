@@ -1,3 +1,6 @@
+// update on 06/11/2026
+// portfolio : https://rx.agi.bd
+
 /**
  * Create by Donix-VN (R S Rifat)
  * Modified by R S Rifat
@@ -16,6 +19,38 @@ const log = require("../../../func/logAdapter");
 const { getType } = require("../../utils/format");
 const { isReadableStream } = require("../../utils/constants");
 const { generateOfflineThreadingID } = require("../../utils/format");
+const avatarEffect = require("../../utils/avatarEffect");
+
+// Effects ride on the single Lightspeed `power_up_style` field (a
+// `MessagePowerUp` enum id). See socket/sendMessage.js for the id table.
+const TEXT_EFFECTS = {
+  hearts: "1", heart: "1", love: "1",
+  gift: "2", present: "2", box: "2", giftbox: "2",
+  confetti: "3", party: "3", celebrate: "3", celebration: "3",
+  fire: "4", flame: "4", hot: "4",
+  halloween: "5",
+  nomnom: "6", nom_nom: "6", nom_nom_dash: "6",
+  newyear: "7", newyears: "7", new_years: "7",
+  valentine: "8", valentines: "8", valentines_day: "8",
+  antivalentines: "9", anti_valentines: "9"
+};
+const AVATAR_EFFECTS = {
+  avatar_love: "1000",
+  avatar_angry: "1001", avatar_anger: "1001",
+  avatar_laugh: "1002",
+  avatar_cry: "1003"
+};
+
+function resolveEffect(effect) {
+  if (effect === null || effect === undefined) return null;
+  const str = typeof effect === "number" ? String(effect) : String(effect).trim();
+  if (!str) return null;
+  const key = str.toLowerCase();
+  if (AVATAR_EFFECTS[key]) return Number(AVATAR_EFFECTS[key]);
+  if (TEXT_EFFECTS[key]) return Number(TEXT_EFFECTS[key]);
+  if (/^\d+$/.test(str)) return Number(str);
+  return null;
+}
 
 module.exports = function (defaultFuncs, api, ctx) {
   const uploadAttachment = require("./uploadAttachment")(defaultFuncs, api, ctx);
@@ -199,6 +234,29 @@ module.exports = function (defaultFuncs, api, ctx) {
 
     if (replyToMessage) {
       payload0.reply_metadata = { reply_source_id: replyToMessage, reply_source_type: 1, reply_type: 0 };
+    }
+
+    const effectValue = resolveEffect(m.textEffect != null ? m.textEffect : m.power_up_style);
+    if (effectValue !== null) {
+      payload0.power_up_style = effectValue;
+    }
+
+    const effectPick = avatarEffect.pickEffect(m);
+    if (avatarEffect.isAvatarEffect(effectPick) && !m.attachment) {
+      try {
+        const effectUpload = avatarEffect.buildAvatarEffectUpload(effectPick);
+        if (effectUpload) {
+          const uploaded = await uploadAttachment([effectUpload]);
+          if (uploaded && uploaded.length) {
+            const key = Object.keys(uploaded[0])[0];
+            payload0.send_type = 3;
+            if (payload0.text === "") payload0.text = null;
+            payload0.attachment_fbids = [String(uploaded[0][key])];
+          }
+        }
+      } catch (effectErr) {
+        log.error("avatarEffect", effectErr);
+      }
     }
 
     if (m.attachment) {

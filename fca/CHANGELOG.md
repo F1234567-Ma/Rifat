@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [4.1.0] - 2026-11-06
+
+### Added (from new Android app captures: FB4A 510 + Messenger)
+
+- **Mobile GraphQL client** (`src/utils/mobileGraph.js`): OAuth-token based calls to `b-graph.facebook.com` / `graph.facebook.com` (`client_doc_id` queries, Bloks actions, photo upload, graph batch). Token via `api.setAccessToken()`, `setOptions({ accessToken, messengerAccessToken })`, env `FCA_ACCESS_TOKEN` / `FCA_MESSENGER_ACCESS_TOKEN`, or `fca-config.json`.
+- `api.sendFriendRequest(userID|ids, { channel })` — `FriendRequestSendCoreMutation`.
+- `api.cancelFriendRequest(userID)` — `FriendRequestCancelCoreMutation`.
+- `api.poke(userID)` — Bloks `send_poke` (`FBPokesPlusPokeMutation`).
+- `api.changeCover(image, { focusX, focusY })` — `/me/photos` upload + `{uid}/cover` batch publish.
+- `api.changeGroupApprovalMode`, `api.changeJoinableMode`, `api.respondGroupInviteApproval` — Messenger group admin mutations.
+- Listen: `confirm_friend_request`, `accept_pending_thread`, `shared_album_*`, `instant_game_dynamic_custom_update`, `update_vote` admin deltas now get a `logMessageType` (they were forwarded with `undefined` before).
+- New options: `accessToken`, `messengerAccessToken`, `mobileUserAgent`, `bloksVersionId`, `countryCode`.
+
+### Not included
+- Message effects and new MQTT delta shapes: these travel over MQTT and are not present in HTTP/HAR captures.
+
+---
+
 ## [4.0.0] - 2026-06-10
 
 ### Major — NEXCA Engine Integration

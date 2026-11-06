@@ -880,6 +880,26 @@ login({ appState: [] }, (err, api) => {
 
 ---
 
+
+### 3.x Mobile-GraphQL actions (friend request, poke, cover photo, group approval)
+
+These use the Android-app endpoints, which authenticate with an **OAuth access token** instead of cookies.
+Set it once after login (never commit it):
+
+```javascript
+api.setAccessToken(process.env.FB_TOKEN, process.env.MESSENGER_TOKEN); // messenger token optional
+await api.sendFriendRequest("61560611301740");            // { id, name, friendshipStatus: "OUTGOING_REQUEST" }
+await api.cancelFriendRequest("61560611301740");
+await api.poke("61573465520401");                         // { userID, pokeStatus: "PENDING", subtext }
+await api.changeCover("./cover.jpg", { focusX: 0.6, focusY: 0.5 }); // path | Buffer | URL | photoID
+await api.changeGroupApprovalMode(threadID, "OPEN");
+await api.changeJoinableMode(threadID, "JOINABLE");
+await api.respondGroupInviteApproval(threadID, userID, true);
+```
+
+Verified enum values from the capture: approval mode `OPEN`, joinable mode `JOINABLE`, invite response `ACCEPT`.
+Other values are passed through unchanged.
+
 ### 3.5. Auto-save AppState
 
 Automatically save AppState to a file at regular intervals to prevent session loss.

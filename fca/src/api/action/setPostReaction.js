@@ -1,8 +1,12 @@
+// update on 06/11/2026
+// portfolio : https://rx.agi.bd
+
 "use strict";
 
 const log = require("../../../func/logAdapter");
 const { parseAndCheckLogin } = require("../../utils/client");
 const { getType } = require("../../utils/format");
+const mobile = require("../../utils/mobileGraph");
 function formatData(resData) {
   return {
     viewer_feedback_reaction_info:
@@ -11,6 +15,29 @@ function formatData(resData) {
     top_reactions: resData.feedback_react.feedback.top_reactions.edges,
     reaction_count: resData.feedback_react.feedback.reaction_count
   };
+}
+
+// Android app ViewerReactionsMutation; used when a mobile token is configured.
+function reactMobile(ctx, postID, type) {
+  const feedbackID = Buffer.from("feedback:" + String(postID)).toString("base64");
+  return mobile
+    .graphql(ctx, {
+      name: "ViewerReactionsMutation",
+      docId: "285778409312252063475292901552",
+      variables: {
+        input: {
+          feedback_id: feedbackID,
+          feedback_reaction: type,
+          feedback_source: "native_timeline",
+          actor_id: String(ctx.i_userID || ctx.userID),
+          client_mutation_id: "1"
+        }
+      }
+    })
+    .then((body) => {
+      if (!body.data || !body.data.feedback_react) throw mobile.toError(body, 200);
+      return formatData(body.data);
+    });
 }
 
 module.exports = function(defaultFuncs, api, ctx) {
@@ -97,6 +124,14 @@ module.exports = function(defaultFuncs, api, ctx) {
         return callback(null, formatData(resData.data));
       })
       .catch(function(err) {
+        if (ctx.globalOptions && ctx.globalOptions.accessToken) {
+          return reactMobile(ctx, postID, type)
+            .then((data) => callback(null, data))
+            .catch((e) => {
+              log.error("setPostReaction", e);
+              return callback(e);
+            });
+        }
         log.error("setPostReaction", err);
         return callback(err);
       });

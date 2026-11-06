@@ -1,6 +1,6 @@
 {
   "name": "rs-rifat",
-  "version": "3.0.0",
+  "version": "4.1.0",
   "description": "Facebook Chat API by R S Rifat | Stable • Auto Re-login • Full E2EE Support — send messages, media, reactions & more in encrypted chats, hassle-free",
   "main": "index.js",
   "types": "index.d.ts",

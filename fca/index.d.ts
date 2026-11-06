@@ -169,6 +169,16 @@ declare module 'rs-rifat' {
     getFriendsList: (callback?: (err: Error | null, friends: IFCAU_Friend[]) => void) => Promise<IFCAU_Friend[]>;
     getCurrentUserID: () => string;
 
+    // Mobile-GraphQL actions (need an OAuth token: api.setAccessToken)
+    setAccessToken: (token: string, messengerToken?: string) => boolean;
+    sendFriendRequest: (userID: string | string[], options?: { channel?: "PROFILE_BUTTON" | "FRIENDS_HOME_MAIN" }, callback?: (err: Error | null, res: any) => void) => Promise<{ id: string; name?: string; friendshipStatus?: string } | Array<{ id: string; name?: string; friendshipStatus?: string }>>;
+    cancelFriendRequest: (userID: string, options?: { channel?: string }, callback?: (err: Error | null, res: any) => void) => Promise<{ id: string; name?: string; friendshipStatus?: string }>;
+    poke: (userID: string, options?: { referrer?: string }, callback?: (err: Error | null, res: any) => void) => Promise<{ userID: string; pokeStatus?: string; subtext?: string }>;
+    changeCover: (image: string | Buffer | ReadableStream, options?: { focusX?: number; focusY?: number }, callback?: (err: Error | null, res: any) => void) => Promise<{ photoID: string }>;
+    changeGroupApprovalMode: (threadID: string, mode: string, callback?: (err: Error | null, ok: boolean) => void) => Promise<boolean>;
+    changeJoinableMode: (threadID: string, mode: string, callback?: (err: Error | null, ok: boolean) => void) => Promise<boolean>;
+    respondGroupInviteApproval: (threadID: string, userID: string, response?: boolean | string, callback?: (err: Error | null, ok: boolean) => void) => Promise<boolean>;
+
     // Utilities
     getAppState: () => any;
     getEmojiUrl: (c: string, size: number, pixelRatio: number) => string;
@@ -736,6 +746,11 @@ declare module 'rs-rifat' {
   // ============================================================================
 
   export type IFCAU_Options = {
+    accessToken: string;
+    messengerAccessToken: string;
+    mobileUserAgent: string;
+    bloksVersionId: string;
+    countryCode: string;
     pauseLog: boolean;
     logLevel: "silly" | "verbose" | "info" | "http" | "warn" | "error" | "silent";
     selfListen: boolean;

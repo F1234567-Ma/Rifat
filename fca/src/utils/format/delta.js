@@ -8,6 +8,17 @@ function getAdminTextMessageType(m) {
   switch (type) {
     case "joinable_group_link_mode_change":
       return "log:link-status";
+    case "confirm_friend_request":
+      return "log:friend-request";
+    case "accept_pending_thread":
+      return "log:accept-pending-thread";
+    case "shared_album_addition":
+    case "shared_album_delete":
+      return "log:shared-album";
+    case "instant_game_dynamic_custom_update":
+      return "log:instant-game";
+    case "update_vote":
+      return "log:thread-poll";
     case "magic_words":
       return "log:magic-words";
     case "change_thread_theme":

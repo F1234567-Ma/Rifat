@@ -1,16 +1,72 @@
+// update on 06/11/2026
+// portfolio : https://rx.agi.bd
+
 "use strict";
 
 var utils = require("../../utils/nexca-utils");
 var logger = require("../../utils/nexca-logger");
 var { globalAntiSuspension } = require("../../utils/antiSuspension");
+var avatarEffect = require("../../utils/avatarEffect");
 
 var ALLOWED = {
     attachment: true, url: true, sticker: true, emoji: true,
     emojiSize: true, body: true, mentions: true, location: true,
-    replyToMessage: true, forwardAttachmentIds: true
+    replyToMessage: true, forwardAttachmentIds: true,
+    textEffect: true, power_up_style: true
 };
 
 var EMOJI_SIZES = { small: 1, medium: 2, large: 3 };
+
+// Effects travel as the single Lightspeed `power_up_style` task field, whose
+// value is a `MessagePowerUp` enum id. Facebook's payload has no
+// `text_effect_id` field — one by that name is silently ignored server-side,
+// which is why effects used to arrive as plain text. Ids mirror the Messenger
+// web bundle (LOVE=1, GIFT_WRAP=2, CELEBRATION=3, FIRE=4, HALLOWEEN=5,
+// NOM_NOM_DASH=6, NEW_YEARS=7, VALENTINES_DAY=8, ANTI_VALENTINES=9,
+// AVATAR_LOVE=1000 … AVATAR_CRY=1003).
+var TEXT_EFFECTS = {
+    hearts: "1", heart: "1", love: "1",
+    gift: "2", present: "2", box: "2", giftbox: "2",
+    confetti: "3", party: "3", celebrate: "3", celebration: "3",
+    fire: "4", flame: "4", hot: "4",
+    halloween: "5",
+    nomnom: "6", nom_nom: "6", nom_nom_dash: "6",
+    newyear: "7", newyears: "7", new_years: "7",
+    valentine: "8", valentines: "8", valentines_day: "8",
+    antivalentines: "9", anti_valentines: "9"
+};
+
+var AVATAR_EFFECTS = {
+    avatar_love: "1000",
+    avatar_angry: "1001", avatar_anger: "1001",
+    avatar_laugh: "1002",
+    avatar_cry: "1003"
+};
+
+var EFFECT_KEYS = ["textEffect", "power_up_style"];
+
+function pickEffect(msg) {
+    if (!msg) return undefined;
+    for (var i = 0; i < EFFECT_KEYS.length; i++) {
+        var v = msg[EFFECT_KEYS[i]];
+        if (v !== undefined && v !== null && v !== "") return v;
+    }
+    return undefined;
+}
+
+// `power_up_style` is an int64 enum: the web client serialises it as a JSON
+// number and Messenger.TS assigns the numeric value. A quoted string ("1000")
+// is ignored server-side, so always coerce to Number.
+function resolveEffect(effect) {
+    if (effect === null || effect === undefined) return null;
+    var str = typeof effect === "number" ? String(effect) : String(effect).trim();
+    if (!str) return null;
+    var key = str.toLowerCase();
+    if (AVATAR_EFFECTS[key]) return Number(AVATAR_EFFECTS[key]);
+    if (TEXT_EFFECTS[key]) return Number(TEXT_EFFECTS[key]);
+    if (/^\d+$/.test(str)) return Number(str);
+    return null;
+}
 
 function toEmojiSize(size) {
     if (typeof size === "number" && !isNaN(size)) return Math.min(3, Math.max(1, size));
@@ -152,6 +208,33 @@ module.exports = function (defaultFuncs, api, ctx) {
                 reply_source_type: 1,
                 reply_type: 0
             };
+        }
+
+        // Effects ride on `power_up_style`. Avatar effects additionally need an
+        // animated image on the same message, so build+upload the effect GIF
+        // unless the caller supplied their own attachment. If that upload
+        // fails we still send with power_up_style rather than drop the send.
+        var resolvedEffect = resolveEffect(pickEffect(msg));
+        if (resolvedEffect !== null) {
+            payload0.power_up_style = resolvedEffect;
+        }
+
+        var effectVal = avatarEffect.pickEffect(msg);
+        if (avatarEffect.isAvatarEffect(effectVal) && !msg.attachment) {
+            try {
+                var effectUpload = avatarEffect.buildAvatarEffectUpload(effectVal);
+                if (effectUpload) {
+                    var uploadedEffect = await uploadAttachments([effectUpload]);
+                    if (uploadedEffect && uploadedEffect.length) {
+                        var effectKey = Object.keys(uploadedEffect[0])[0];
+                        payload0.send_type = 3;
+                        if (payload0.text === "") payload0.text = null;
+                        payload0.attachment_fbids = [String(uploadedEffect[0][effectKey])];
+                    }
+                }
+            } catch (effectErr) {
+                logger("sendMessage avatar effect GIF attach failed: " + (effectErr && effectErr.message ? effectErr.message : effectErr), "warn");
+            }
         }
 
         if (msg.attachment) {

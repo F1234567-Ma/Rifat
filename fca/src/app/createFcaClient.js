@@ -1,3 +1,6 @@
+// update on 06/11/2026
+// portfolio : https://rx.agi.bd
+
 "use strict";
 
 function bindOptionalMethod(api, key) {
@@ -44,6 +47,8 @@ function createFallbackNamespaces(api) {
       markDelivered: bindOptionalMethod(api, "markAsDelivered"),
       typing: bindOptionalMethod(api, "sendTypingIndicator"),
       react: bindOptionalMethod(api, "setMessageReaction"),
+      comment: bindOptionalMethod(api, "sendComment"),
+      postReact: bindOptionalMethod(api, "setPostReaction"),
       shareContact: bindOptionalMethod(api, "shareContact"),
       getEmojiUrl: bindOptionalMethod(api, "getEmojiUrl"),
       resolvePhotoUrl: bindOptionalMethod(api, "resolvePhotoUrl"),
@@ -59,6 +64,10 @@ function createFallbackNamespaces(api) {
       addUsers: bindOptionalMethod(api, "addUserToGroup"),
       archive: bindOptionalMethod(api, "changeArchivedStatus"),
       removeUser: bindOptionalMethod(api, "removeUserFromGroup"),
+      setApprovalMode: bindOptionalMethod(api, "changeGroupApprovalMode"),
+      setJoinableMode: bindOptionalMethod(api, "changeJoinableMode"),
+      respondInviteApproval: bindOptionalMethod(api, "respondGroupInviteApproval"),
+      approveMember: bindOptionalMethod(api, "approveGroupMember"),
       setAdmin: bindOptionalMethod(api, "changeAdminStatus"),
       setImage: bindOptionalMethod(api, "changeGroupImage"),
       setColor: bindOptionalMethod(api, "changeThreadColor"),
@@ -87,6 +96,11 @@ function createFallbackNamespaces(api) {
       enableAutoSaveAppState: bindOptionalMethod(api, "enableAutoSaveAppState"),
       getCurrentUserID: bindOptionalMethod(api, "getCurrentUserID"),
       handleFriendRequest: bindOptionalMethod(api, "handleFriendRequest"),
+      sendFriendRequest: bindOptionalMethod(api, "sendFriendRequest"),
+      cancelFriendRequest: bindOptionalMethod(api, "cancelFriendRequest"),
+      poke: bindOptionalMethod(api, "poke"),
+      changeCover: bindOptionalMethod(api, "changeCover"),
+      setAccessToken: bindOptionalMethod(api, "setAccessToken"),
       logout: bindOptionalMethod(api, "logout"),
       refreshDtsg: bindOptionalMethod(api, "refreshFb_dtsg"),
       changeBlockedStatus: bindOptionalMethod(api, "changeBlockedStatus"),
