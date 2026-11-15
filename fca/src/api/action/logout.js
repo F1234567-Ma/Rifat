@@ -53,13 +53,22 @@ module.exports = function(defaultFuncs, api, ctx) {
           .then(saveCookies(ctx.jar));
       })
       .then(function(res) {
-        if (!res.headers) {
+        // logout.php invalidates the session and then 302-redirects to the
+        // logged-out landing page. Our HTTP layer follows redirects, so `res`
+        // is already the final page and carries no `location` header — the old
+        // code read res.headers.location anyway and then requested `undefined`,
+        // so api.logout() always reported a bogus failure even though the
+        // logout had actually succeeded. Only chase a location when the layer
+        // did NOT follow it (e.g. a proxy/manual redirect).
+        if (!res) {
           throw { error: "An error occurred when logging out." };
         }
-
-        return defaultFuncs
-          .get(res.headers.location, ctx.jar)
-          .then(saveCookies(ctx.jar));
+        if (res.headers && res.headers.location) {
+          return defaultFuncs
+            .get(res.headers.location, ctx.jar)
+            .then(saveCookies(ctx.jar));
+        }
+        return res;
       })
       .then(function() {
         ctx.loggedIn = false;

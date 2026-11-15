@@ -47,8 +47,11 @@ module.exports = function(defaultFuncs, api, ctx) {
       request_id: ctx.clientId
     };
 
+    // The typeahead endpoint only answers POST now; the same form sent as a
+    // GET returns error 1357004 ("Sorry, something went wrong"), which made
+    // getUserID fail for every caller.
     defaultFuncs
-      .get("https://www.facebook.com/ajax/typeahead/search.php", ctx.jar, form)
+      .post("https://www.facebook.com/ajax/typeahead/search.php", ctx.jar, form)
       .then(parseAndCheckLogin(ctx, defaultFuncs))
       .then(function(resData) {
         if (resData.error) {

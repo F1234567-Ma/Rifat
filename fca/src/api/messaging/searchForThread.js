@@ -2,6 +2,7 @@
 
 const { parseAndCheckLogin } = require("../../utils/client");
 const { formatThread } = require("../../utils/format");
+const log = require("../../../func/logAdapter");
 module.exports = function(defaultFuncs, api, ctx) {
   return function searchForThread(name, callback) {
     let resolveFunc = function() {};
@@ -46,6 +47,14 @@ module.exports = function(defaultFuncs, api, ctx) {
           null,
           resData.payload.mercury_payload.threads.map(formatThread)
         );
+      })
+      .catch(function(err) {
+        // Without this the returned promise never settled: the legacy
+        // search_threads.php endpoint now 404s, parseAndCheckLogin throws, and
+        // the rejection had nowhere to go (unhandled rejection + a promise
+        // that awaited forever).
+        log.error("searchForThread", err);
+        return callback(err);
       });
 
     return returnPromise;

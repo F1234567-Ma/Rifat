@@ -116,7 +116,20 @@ function parseAndCheckLogin(ctx, http, retryCount = 0) {
       }
     }
 
-    if (status === 404) return;
+    // Returning undefined here made every caller that does `resData.error`
+    // (markAsSeen, getThreadPictures, ...) crash with "Cannot read properties
+    // of undefined". Throw a descriptive error instead so callers surface a
+    // real, catchable failure.
+    if (status === 404) {
+      const err = new Error(
+        "parseAndCheckLogin: endpoint returned 404 (retired Facebook endpoint). Check the `url` property on this error."
+      );
+      err.error = "endpoint_not_found";
+      err.statusCode = 404;
+      err.url = buildUrl(res?.config);
+      err.res = res?.data;
+      throw err;
+    }
     if (status !== 200) {
       const err = new Error(
         "parseAndCheckLogin got status code: " +
