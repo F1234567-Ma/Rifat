@@ -7,7 +7,7 @@ const { formatID } = require("../../../utils/format");
 const { getDefaultUserAgent } = require("../../../utils/fingerprint");
 
 const DEFAULT_RECONNECT_DELAY_MS = 2000;
-const T_MS_WAIT_TIMEOUT_MS = 5000;
+const T_MS_WAIT_TIMEOUT_MS = 8000;
 
 module.exports = function createListenMqtt(deps) {
   const { WebSocket, mqtt, HttpsProxyAgent, buildStream, buildProxy,
@@ -18,7 +18,11 @@ module.exports = function createListenMqtt(deps) {
 
     function scheduleReconnect(delayMs) {
       const d = (ctx._mqttOpt && ctx._mqttOpt.reconnectDelayMs) || DEFAULT_RECONNECT_DELAY_MS;
-      const ms = typeof delayMs === "number" ? delayMs : d;
+      let ms = typeof delayMs === "number" ? delayMs : d;
+      // ±400ms jitter so many clients that dropped together don't reconnect in
+      // lockstep (a reconnect storm reads as abusive traffic to Facebook).
+      ms += Math.floor(Math.random() * 800) - 400;
+      if (ms < 0) ms = 0;
       if (ctx._reconnectTimer) {
         logger("mqtt reconnect already scheduled", "warn");
         return; // debounce
@@ -88,7 +92,10 @@ module.exports = function createListenMqtt(deps) {
       keepalive: 30,
       reschedulePings: true,
       reconnectPeriod: 0,
-      connectTimeout: 5000
+      // 5s was tight for a slow mobile/hosting network and tripped the
+      // mqtt.js connect timeout, which surfaced as a forced logout; 12s
+      // gives the handshake room to finish.
+      connectTimeout: 12000
     };
     if (ctx.globalOptions.proxy !== undefined) {
       const agent = new HttpsProxyAgent(ctx.globalOptions.proxy);
@@ -100,6 +107,23 @@ module.exports = function createListenMqtt(deps) {
       options
     );
     const mqttClient = ctx.mqttClient;
+
+    // Facebook's Lightspeed gateway answers QoS-1 publishes with malformed
+    // PUBACK packets that the mqtt library rejects ("Invalid header flag bits,
+    // must be 0x0 for puback"), so the callback passed to publish() never
+    // fires. Any method that resolves only from that callback (markAsRead,
+    // setTitle, changeThreadEmoji, markAsReadAll, ...) then hangs forever and
+    // its returned promise never settles. Force every /ls_req publish to QoS 0
+    // at the client boundary: the socket is a single ordered stream so the
+    // broker still receives them, and /ls_resp is correlated by request_id, not
+    // by PUBACK. Non-/ls_req topics keep their requested QoS.
+    const _rawPublish = mqttClient.publish.bind(mqttClient);
+    mqttClient.publish = function (topic, message, opts, cb) {
+      if (topic === "/ls_req" && opts && opts.qos) {
+        opts = Object.assign({}, opts, { qos: 0 });
+      }
+      return _rawPublish(topic, message, opts, cb);
+    };
 
     mqttClient.on("error", function (err) {
       const msg = String(err && err.message ? err.message : err || "");
@@ -154,36 +178,68 @@ module.exports = function createListenMqtt(deps) {
       }
       ctx._cycling = false;
 
-      topics.forEach(t => mqttClient.subscribe(t));
-
-
-      const queue = {
-        sync_api_version: 11, max_deltas_able_to_process: 100, delta_batch_size: 500,
-        encoding: "JSON", entity_fbid: ctx.userID, initial_titan_sequence_id: ctx.lastSeqId, device_params: null
-      };
-      const topic = ctx.syncToken ? "/messenger_sync_get_diffs" : "/messenger_sync_create_queue";
-      if (ctx.syncToken) { queue.last_seq_id = ctx.lastSeqId; queue.sync_token = ctx.syncToken; }
-      mqttClient.publish(topic, JSON.stringify(queue), { qos: 1, retain: false });
-      mqttClient.publish("/foreground_state", JSON.stringify({ foreground: chatOn }), { qos: 1 });
-      mqttClient.publish("/set_client_settings", JSON.stringify({ make_user_available_when_in_foreground: true }), { qos: 1 });
+      // Facebook closes the socket with "Connection refused: No subscription
+      // existed" — and when it repeats it looks like a forced logout — if the
+      // sync queue is published before the topic subscriptions are
+      // acknowledged. Subscribe first, wait for the SUBACKs, then publish.
       const d = (ctx._mqttOpt && ctx._mqttOpt.reconnectDelayMs) || DEFAULT_RECONNECT_DELAY_MS;
-      let rTimeout = setTimeout(function () {
-        rTimeout = null;
-        if (ctx._ending) {
-          logger("mqtt t_ms timeout skipped - ending", "warn");
-          return;
-        }
-        logger(`mqtt t_ms timeout, cycling in ${d}ms`, "warn");
-        try {
-          if (mqttClient && mqttClient.connected) {
-            mqttClient.end(true);
-          }
-        } catch (_) { }
-        scheduleReconnect(d);
-      }, T_MS_WAIT_TIMEOUT_MS);
+      let rTimeout = null;
 
-      // Store timeout reference for cleanup
-      ctx._rTimeout = rTimeout;
+      function publishSyncQueue() {
+        const queue = {
+          sync_api_version: 11, max_deltas_able_to_process: 100, delta_batch_size: 500,
+          encoding: "JSON", entity_fbid: ctx.userID, initial_titan_sequence_id: ctx.lastSeqId, device_params: null
+        };
+        const topic = ctx.syncToken ? "/messenger_sync_get_diffs" : "/messenger_sync_create_queue";
+        if (ctx.syncToken) { queue.last_seq_id = ctx.lastSeqId; queue.sync_token = ctx.syncToken; }
+        mqttClient.publish(topic, JSON.stringify(queue), { qos: 1, retain: false });
+        mqttClient.publish("/foreground_state", JSON.stringify({ foreground: chatOn }), { qos: 1 });
+        mqttClient.publish("/set_client_settings", JSON.stringify({ make_user_available_when_in_foreground: true }), { qos: 1 });
+
+        rTimeout = setTimeout(function () {
+          rTimeout = null;
+          if (ctx._ending) {
+            logger("mqtt t_ms timeout skipped - ending", "warn");
+            return;
+          }
+          logger(`mqtt t_ms timeout, cycling in ${d}ms`, "warn");
+          try {
+            if (mqttClient && mqttClient.connected) {
+              mqttClient.end(true);
+            }
+          } catch (_) { }
+          scheduleReconnect(d);
+        }, T_MS_WAIT_TIMEOUT_MS);
+
+        // Store timeout reference for cleanup
+        ctx._rTimeout = rTimeout;
+      }
+
+      let subsDone = false;
+      const afterSubscribed = function () {
+        if (subsDone) return;
+        subsDone = true;
+        logger("mqtt topics subscribed, publishing sync queue", "info");
+        publishSyncQueue();
+      };
+      let pendingSubs = topics.length;
+      const subAckTimer = setTimeout(afterSubscribed, T_MS_WAIT_TIMEOUT_MS);
+      if (!pendingSubs) afterSubscribed();
+      else topics.forEach(function (t) {
+        try {
+          mqttClient.subscribe(t, function () {
+            if (--pendingSubs <= 0) {
+              clearTimeout(subAckTimer);
+              afterSubscribed();
+            }
+          });
+        } catch (_) {
+          if (--pendingSubs <= 0) {
+            clearTimeout(subAckTimer);
+            afterSubscribed();
+          }
+        }
+      });
 
       ctx.tmsWait = function () {
         if (rTimeout) {

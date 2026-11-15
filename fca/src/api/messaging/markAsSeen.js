@@ -40,6 +40,19 @@ module.exports = function(defaultFuncs, api, ctx) {
       })));
     }
 
+    // /ajax/mercury/mark_seen.php is retired (it 404s), so the legacy HTTP
+    // path can no longer mark anything as seen. The modern equivalent is the
+    // folder-level "mark as read" the Messenger web client issues, which
+    // markAsReadAll already implements against a live endpoint. Delegate to it
+    // so a markAsSeen() call still clears unread state; keep the dead HTTP
+    // endpoint only as a last-resort fallback for callers with no listener.
+    if (typeof api.markAsReadAll === "function") {
+      Promise.resolve(api.markAsReadAll())
+        .then(() => { callback(); resolveFunc(); })
+        .catch((err) => { callback(err); });
+      return returnPromise;
+    }
+
     defaultFuncs
       .post(
         "https://www.facebook.com/ajax/mercury/mark_seen.php",
