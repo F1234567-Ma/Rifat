@@ -75,8 +75,7 @@
     "mime": "^3.0.0",
     "protobufjs": "^8.4.0",
     "koffi": "^3.0.2",
-    "yumi-json-bigint": "^1.0.0",
-    "fca-unofficial": "github:VangBanLaNhat/fca-unofficial"
+    "yumi-json-bigint": "^1.0.0"
   },
   "devDependencies": {
     "eslint": "^8.50.0",

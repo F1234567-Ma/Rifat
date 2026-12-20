@@ -172,14 +172,25 @@ class E2EEBridge {
                 _self._e2eeReconnectTimer = null;
                 if (!_self.connected) return;
                 try {
-                    await _self.client.connectE2EE(_e2eeDevicePath, _e2eeUserId);
+                    await _self._reconnectE2EE(_e2eeDevicePath, _e2eeUserId);
                     logger.success("E2EE", "E2EE WebSocket reconnected.");
                     // Next failure doubles the wait; reset only after the
                     // socket has stayed up for 10 minutes.
+                    _self._e2eeAuthBroken = false;
                     _self._e2eeReconnectDelay = Math.min(_self._e2eeReconnectDelay * 2, 5 * 60 * 1000);
                     _self._e2eeStableTimer = setTimeout(_markE2EEStable, 10 * 60 * 1000);
                 } catch (err) {
-                    logger.error("E2EE", "E2EE reconnect failed: " + (err && err.message ? err.message : String(err)));
+                    const _msg = err && err.message ? err.message : String(err);
+                    logger.error("E2EE", "E2EE reconnect failed: " + _msg);
+                    // The CAT/bootstrap login rejects a stale appState snapshot
+                    // ("Failed to extract CAT token", "Log in to continue").
+                    // Retrying connectE2EE() forever with that snapshot can never
+                    // succeed and each attempt is another failed login, so the
+                    // next attempt rebuilds the whole E2EE client from the live
+                    // api's current cookies instead.
+                    if (/CAT token|Log in to continue|login_blocked|AppState expired|not authorized|401|403/i.test(_msg)) {
+                        _self._e2eeAuthBroken = true;
+                    }
                     _self._e2eeReconnectDelay = Math.min(_self._e2eeReconnectDelay * 2, 5 * 60 * 1000);
                     // Schedule another attempt via the same back-off path.
                     _self._e2eeReconnectTimer = setTimeout(function () {
@@ -520,20 +531,25 @@ class E2EEBridge {
         const isGroup = this._knownE2EEGroups.has(String(threadId));
 
         if (!attachment && isGroup) {
-            if (!_nativeMediaEnabled()) {
-                // Native engine disabled (default) — it shares the same E2EE
-                // device id as the vendored socket and triggers server-side
-                // device kicks. Group E2EE text send unavailable in this mode.
-                throw new Error("E2EE group text send requires the native engine, which is disabled (FCA_E2EE_NATIVE=0) to protect the vendored socket from server-side device kicks.");
+            if (_nativeMediaEnabled()) {
+                // Vendor's own group Sender-Key encryption is broken (see
+                // native-group listener above) — group text sends go through
+                // the native engine instead.
+                try {
+                    const result = await nativeMediaBridge.sendGroupMessage(this.api.getAppState(), threadId, text, replyToMessageId);
+                    if (result && result.messageId) {
+                        boundedSet(this._msgThreadMap, String(result.messageId), threadId, 500);
+                        if (text) boundedSet(this._msgTextCache, String(result.messageId), text, 500);
+                    }
+                    return result;
+                } catch (err) {
+                    // The native engine cannot register a device while
+                    // Facebook's ICDC fetch endpoint is down, so it is often
+                    // unavailable. Falling through to the vendored socket at
+                    // least gets the message out instead of failing the send.
+                    logger.warn("E2EE", "[native-group] send failed (" + (err && err.message ? err.message : String(err)) + ") — falling back to the vendored socket");
+                }
             }
-            // Vendor's own group Sender-Key encryption is broken (see native-group
-            // listener above) — group text sends go through native instead.
-            const result = await nativeMediaBridge.sendGroupMessage(this.api.getAppState(), threadId, text, replyToMessageId);
-            if (result && result.messageId) {
-                boundedSet(this._msgThreadMap, String(result.messageId), threadId, 500);
-                if (text) boundedSet(this._msgTextCache, String(result.messageId), text, 500);
-            }
-            return result;
         }
 
         if (!attachment) {
@@ -803,6 +819,42 @@ class E2EEBridge {
             try { await this.client.disconnect(); } catch (_) {}
         }
         logger.info("E2EE", "E2EE disconnected.");
+    }
+
+    /**
+     * Re-open the Noise WebSocket after an unexpected drop.
+     *
+     * `connectE2EE()` re-derives the CAT token from the cookies captured when
+     * the client was built. Once those cookies go stale (Facebook rotates
+     * `xs`), every retry fails identically, so a failed attempt switches to a
+     * full re-bootstrap: a brand-new client built from the live api's current
+     * appState, which is the only way back to a working E2EE session.
+     */
+    async _reconnectE2EE(deviceStorePath, userId) {
+        if (this._rebooting) throw new Error("E2EE client is already re-bootstrapping");
+        if (this._e2eeAuthBroken) {
+            await this._rebootstrap(deviceStorePath, userId);
+            return;
+        }
+        await this.client.connectE2EE(deviceStorePath, userId);
+    }
+
+    async _rebootstrap(deviceStorePath, userId) {
+        this._rebooting = true;
+        logger.warn("E2EE", "E2EE session cookies are stale — rebuilding the E2EE client from the live appState...");
+        try {
+            // Stop the old client before dropping it so its `disconnected`
+            // handler can't queue a reconnect against the new one.
+            this.connected = false;
+            const oldClient = this.client;
+            this.client = null;
+            this._connectPromise = null;
+            try { if (oldClient && typeof oldClient.disconnect === "function") await oldClient.disconnect(); } catch (_) {}
+            await this._doConnect(deviceStorePath, userId);
+            logger.success("E2EE", "E2EE client re-bootstrapped.");
+        } finally {
+            this._rebooting = false;
+        }
     }
 }
 

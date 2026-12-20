@@ -737,7 +737,19 @@ var logger = {
 };
 
 // src/services/facebook-gateway.service.ts
-var fcaLogin = require("fca-unofficial");
+var _fcaLogin = null;
+function fcaLogin(...args) {
+  if (!_fcaLogin) {
+    try {
+      _fcaLogin = require("fca-unofficial");
+    } catch (e) {
+      // fca-unofficial is not installed (it is an unmaintained git-only package).
+      // Fall back to this repo's own FCA — same login(credentials, options, cb) API.
+      _fcaLogin = require("../../../../../../../index.js");
+    }
+  }
+  return _fcaLogin(...args);
+}
 function normalizeError(error) {
   if (error instanceof Error) {
     return error;
@@ -1643,9 +1655,24 @@ var ICDCService = class {
   }
   async register(fbid, fbCat, appId, deviceStore) {
     logger.debug("ICDCService", "Starting ICDC registration...");
-    const fetchResp = await this.fetchICDC(fbid, deviceStore.facebookUUID, appId, fbCat);
-    if (fetchResp.status !== 200) {
-      throw new Error(`ICDC fetch failed with status ${fetchResp.status}`);
+    let fetchResp;
+    try {
+      fetchResp = await this.fetchICDC(fbid, deviceStore.facebookUUID, appId, fbCat);
+      if (fetchResp.status !== 200) {
+        throw new Error(`ICDC fetch failed with status ${fetchResp.status}`);
+      }
+    } catch (err) {
+      // /v2/fb_icdc_fetch is no longer served (HTTP 404) while /v2/fb_register_v2
+      // still is, so a brand-new device can never learn the existing identity
+      // list. Registering with an empty list still returns a usable device id;
+      // the server merges our identity on top. Without this fallback every
+      // first-time E2EE connect aborts and the bot stays MQTT-only (no inbox /
+      // no encrypted groups at all).
+      logger.warn(
+        "ICDCService",
+        `ICDC fetch unavailable (${err && err.message ? err.message : err}); registering with a local-only identity list`
+      );
+      fetchResp = { device_identities: [], icdc_seq: 0 };
     }
     const deviceIdentities = fetchResp.device_identities.map(
       (id) => Buffer.from(id, "base64")
