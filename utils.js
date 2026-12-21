@@ -354,6 +354,14 @@ function jsonStringifyColor(obj, filter, indent, level) {
 
 
 function message(api, event) {
+        // Callbacks from fca receive (err, info) and most commands read info.messageID
+        // without checking; a failed send would then throw inside the callback.
+        const safeCallback = (callback) => typeof callback === "function"
+                ? (err, info) => {
+                        try { callback(err, info); }
+                        catch (e) { console.error("[message.callback]", e && e.message ? e.message : e); }
+                }
+                : callback;
 	async function sendMessageError(err) {
 		if (typeof err === "object" && !err.stack)
 			err = utils.removeHomeDir(JSON.stringify(err, null, 2));
@@ -365,7 +373,7 @@ function message(api, event) {
 		send: async (form, callback) => {
 			try {
 				global.statusAccountBot = 'good';
-				return await api.sendMessage(form, event.threadID, callback);
+				return await api.sendMessage(form, event.threadID, safeCallback(callback));
 			}
 			catch (err) {
 				console.error("[message.send] sendMessage failed:", err && err.message ? err.message : err);
@@ -378,7 +386,7 @@ function message(api, event) {
 		reply: async (form, callback) => {
 			try {
 				global.statusAccountBot = 'good';
-				return await api.sendMessage(form, event.threadID, callback, event.messageID);
+				return await api.sendMessage(form, event.threadID, safeCallback(callback), event.messageID);
 			}
 			catch (err) {
 				console.error("[message.reply] sendMessage failed:", err && err.message ? err.message : err);
@@ -392,7 +400,7 @@ function message(api, event) {
 		reaction: async (emoji, messageID, callback) => {
 			try {
 				global.statusAccountBot = 'good';
-				return await api.setMessageReaction(emoji, messageID, callback, true);
+				return await api.setMessageReaction(emoji, messageID, safeCallback(callback), true);
 			}
 			catch (err) {
 				if (JSON.stringify(err).includes('spam')) {

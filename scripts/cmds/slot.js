@@ -71,7 +71,7 @@ class SlotMachine {
 
 // 🔹 Format balance
 function formatBalance(num) {
-  return num.toLocaleString("en-US") + " $";
+  return Number(num || 0).toLocaleString("en-US") + " $";
 }
 
 // 🔹 Create final spin message

@@ -16,8 +16,22 @@ module.exports = {
 		}
 	},
 
-	onStart: async function ({ message, event, args }) {
-		const { participantIDs } = event;
+	onStart: async function ({ message, event, args, threadsData, api }) {
+		let participantIDs = event.participantIDs;
+		if (!Array.isArray(participantIDs) || !participantIDs.length) {
+			const threadData = await threadsData.get(event.threadID);
+			participantIDs = (threadData?.members || []).map(member => member.userID);
+		}
+		if (!participantIDs.length) {
+			try {
+				const threadInfo = await api.getThreadInfo(event.threadID);
+				participantIDs = threadInfo?.participantIDs || [];
+			}
+			catch (e) { }
+		}
+		if (!participantIDs.length)
+			return message.reply("⚠️ Could not get the member list of this group.");
+
 		const lengthAllUser = participantIDs.length;
 		const mentions = [];
 		let body = args.join(" ") || "@all";

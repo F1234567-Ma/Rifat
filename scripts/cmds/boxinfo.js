@@ -5,14 +5,14 @@ const path = require("path");
 module.exports = {
   config: {
     name: "boxinfo",
-    aliases: ["groupinfo"],
+    aliases: ["boxin4"],
     version: "2.2.0",
     author: "Mᴏʜᴀᴍᴍᴀᴅ Aᴋᴀsʜ",
     role: 2,
     shortDescription: "Group info",
     category: "box chat",
     guide: {
-      en: "groupinfo"
+      en: "boxinfo"
     }
   },
 
@@ -25,7 +25,7 @@ module.exports = {
     const info = await api.getThreadInfo(event.threadID);
 
     let male = 0, female = 0;
-    for (const u of info.userInfo) {
+    for (const u of info.userInfo || []) {
       if (u.gender === "MALE") male++;
       else if (u.gender === "FEMALE") female++;
     }

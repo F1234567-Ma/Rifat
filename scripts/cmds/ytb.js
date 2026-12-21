@@ -111,7 +111,7 @@ module.exports = {
                                 attachment: attachments
                         }, threadID, (err, info) => {
                                 attachments.forEach(stream => { if (fs.existsSync(stream.path)) fs.unlinkSync(stream.path); });
-                                global.GoatBot.onReply.set(info.messageID, { commandName, author: senderID, results, type, apiUrl });
+                                global.GoatBot.onReply.set(info.messageID, { commandName, author: senderID, messageID: info.messageID, results, type, apiUrl });
                         }, messageID);
 
                 } catch (e) {

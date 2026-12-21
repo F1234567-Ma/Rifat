@@ -27,7 +27,9 @@ module.exports = {
       changingNickname: "Start changing bot nickname to '%1' in %2 group chats",
       errorChangingNickname: "An error occurred while changing nickname in %1 groups:\n%2",
       successMessage: "✅ Successfully changed nickname in all group chats to '%1'",
-      sendingNotification: "Sending notification to %1 group chats."
+      sendingNotification: "Sending notification to %1 group chats.",
+      invalidInput: "Please enter the new nickname for the bot",
+      partialSuccessMessage: "⚠️ Nickname changed to '%1' only in some groups. Failed: %2"
     }
   },
 

@@ -55,7 +55,12 @@ module.exports = {
     api.sendMessage(
       `Processing your cover, wait koro baby 😘`,
       event.threadID,
-      (err, info) => setTimeout(() => api.unsendMessage(info.messageID), 4000)
+      (err, info) => {
+        if (err || !info?.messageID) return;
+        setTimeout(() => {
+          try { api.unsendMessage(info.messageID); } catch (e) { }
+        }, 4000);
+      }
     );
 
     const img = `${await baseApiUrl()}/cover/${v}?name=${encodeURIComponent(

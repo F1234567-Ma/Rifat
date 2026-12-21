@@ -44,7 +44,9 @@ module.exports = {
 
       const userName    = user.fullName;
       const inviterName = await usersData.getName(inviterID);
-      const memberCount = event.participantIDs.length;
+      const memberCount = Array.isArray(event.participantIDs)
+        ? event.participantIDs.length
+        : (threadData.members?.length || event.logMessageData?.addedParticipants?.length || 0);
 
       let { welcomeMessage = getLang("defaultWelcomeMessage") } = threadData.data;
       welcomeMessage = welcomeMessage

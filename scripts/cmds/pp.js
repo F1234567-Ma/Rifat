@@ -31,7 +31,7 @@ module.exports = {
       } else if (Object.keys(event.mentions || {}).length > 0) {
         uid = Object.keys(event.mentions)[0];
       } else if (args[0] && args[0].includes("facebook.com")) {
-        uid = await api.getUID(args[0]);
+        uid = await resolveUidFromUrl(api, args[0]);
       } else if (args[0] && /^\d+$/.test(args[0])) {
         uid = args[0];
       } else {
@@ -61,3 +61,18 @@ module.exports = {
     }
   }
 };
+
+async function resolveUidFromUrl(api, url) {
+  const idMatch = url.match(/[?&]id=(\d+)/);
+  if (idMatch) return idMatch[1];
+  const nameMatch = url.match(/facebook\.com\/([^/?#]+)/);
+  const username = nameMatch && !["profile.php", "people", "groups", "watch", "reel", "share"].includes(nameMatch[1])
+    ? nameMatch[1]
+    : null;
+  const lookup = typeof api.getUID === "function" ? api.getUID : api.getUserID;
+  if (username && typeof lookup === "function") {
+    const resolved = await lookup.call(api, username);
+    if (resolved) return String(resolved);
+  }
+  throw new Error("Could not read the user id from that link");
+}

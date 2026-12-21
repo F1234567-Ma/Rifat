@@ -93,7 +93,7 @@ module.exports = {
 		}
 	},
 
-	onStart: async function ({ role, args, message, event, threadsData, getLang, commandName }) {
+	onStart: async function ({ role, args, message, event, threadsData, getLang, commandName, prefix }) {
 		const { threadID, senderID } = event;
 
 		const type = args[0];
