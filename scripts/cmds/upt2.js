@@ -45,29 +45,53 @@ function formatBytes(bytes) {
   return `${value.toFixed(value >= 100 || unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
-function getMqttClient() {
-  return (
-    global.mqttClient ||
-    (global.GoatBot && global.GoatBot.fcaApi && global.GoatBot.fcaApi.ctx && global.GoatBot.fcaApi.ctx.mqttClient) ||
-    (global.GoatBot && global.GoatBot.fcaApi && global.GoatBot.fcaApi.mqttClient) ||
-    null
-  );
+function getFcaApi() {
+  return (global.GoatBot && global.GoatBot.fcaApi) || null;
 }
 
-function mqttStatus() {
+function getMqttClient() {
+  const api = getFcaApi();
+  if (!api) return global.mqttClient || null;
+  try {
+    if (typeof api.getMqttClient === "function") {
+      const client = api.getMqttClient();
+      if (client) return client;
+    }
+  } catch (e) { }
+  return api.ctx && api.ctx.mqttClient ? api.ctx.mqttClient : (api.mqttClient || global.mqttClient || null);
+}
+
+// The bot can be perfectly healthy without MQTT (HTTP polling / long-poll only),
+// so "State" reflects real connectivity and MQTT gets its own row.
+function connectionState() {
+  const api = getFcaApi();
   const client = getMqttClient();
-  if (!client) return { label: "🔴 Offline", connected: false };
-  const connected = typeof client.connected === "boolean" ? client.connected : true;
-  return { label: connected ? "🟢 Online" : "🟡 Reconnecting", connected };
+
+  if (client) {
+    const connected = typeof client.connected === "boolean" ? client.connected : true;
+    return {
+      label: connected ? "🟢 Online" : "🟡 Reconnecting",
+      mqtt: connected ? "Online" : "Reconnecting",
+      connected: true
+    };
+  }
+
+  const apiAlive = !!(api && (typeof api.getCurrentUserID === "function" || api.ctx));
+  return {
+    label: apiAlive ? "🟢 Online" : "🔴 Offline",
+    mqtt: apiAlive ? "Off (HTTP mode)" : "Off",
+    connected: apiAlive
+  };
 }
 
 function botRegion() {
+  const api = getFcaApi();
   const cfg = (global.GoatBot && global.GoatBot.config) || {};
-  return (
-    (global.GoatBot && global.GoatBot.fcaApi && global.GoatBot.fcaApi.ctx && global.GoatBot.fcaApi.ctx.region) ||
+  const region =
+    (api && api.ctx && api.ctx.region) ||
     (cfg.optionsFca && cfg.optionsFca.region) ||
-    "N/A"
-  );
+    null;
+  return region || "N/A";
 }
 
 function buildReport(event) {
@@ -87,11 +111,11 @@ function buildReport(event) {
   const botName = cfg.nickNameBot || "Bot";
   const prefix = cfg.prefix || "!";
   const version = require("../../package.json").version || "N/A";
-  const mqtt = mqttStatus();
+  const state = connectionState();
 
   return [
     "╭─ BOT STATUS",
-    `├ State     : ${mqtt.label}`,
+    `├ State     : ${state.label}`,
     `├ Uptime    : ${formatUptime(process.uptime())}`,
     `├ Account   : ${botName}`,
     `├ Prefix    : ${prefix}`,
@@ -103,7 +127,7 @@ function buildReport(event) {
     `│  ⎙ Bot RAM : ${formatBytes(botMem)}`,
     `│  ⎙ CPU     : ${cpuText}`,
     `│  ⎙ Node    : ${process.version}`,
-    `│  ⎙ MQTT    : ${mqtt.connected ? "Online" : "Offline"}`,
+    `│  ⎙ MQTT    : ${state.mqtt}`,
     "├─ Bot",
     `│  ⎙ Version : v${version}`,
     "╰─ Author: rX"

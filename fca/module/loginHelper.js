@@ -1195,6 +1195,14 @@ function loginHelper(appState, Cookie, email, password, globalOptions, callback)
           off: emitter.removeListener.bind(emitter),
           removeAllListeners: emitter.removeAllListeners.bind(emitter)
         };
+        // Expose the login context on the api object. Commands use it to report
+        // connection state (api.ctx.mqttClient, api.ctx.region) without reaching
+        // into module internals.
+        api.ctx = ctxMain;
+        api.getMqttClient = () => ctxMain.mqttClient || null;
+        api.isMqttConnected = () => !!(ctxMain.mqttClient && ctxMain.mqttClient.connected);
+        ctxMain.api = api;
+
         const defaultFuncs = makeDefaults(html, userID, ctxMain);
 
         // Attach lightweight DB updaters for realtime events (MQTT)
