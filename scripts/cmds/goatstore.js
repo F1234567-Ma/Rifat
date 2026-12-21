@@ -1,5 +1,6 @@
 const fs = require("fs");
-const path = require("pathst axios = require("axios");
+const path = require("path");
+const axios = require("axios");
 
 const DEBUG = false;
 function log(...args) { if (DEBUG) console.log(...args); }
