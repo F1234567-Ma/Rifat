@@ -82,16 +82,16 @@ module.exports = {
                         const name2 = await usersData.getName(uid2);
                         const lovePercent = Math.floor(Math.random() * 36) + 65;
 
-                        const base = await baseApiUrl();
-                        const apiUrl1 = `${base}/api/pfp?mahmud=${uidI}`;
-                        const apiUrl2 = `${base}/api/pfp?mahmud=${uid2}`;
+
+                        const { loadAvatarBuffer, buildPairCard } = require("./assets/funImage");
+                        const [avatar1, avatar2] = await Promise.all([loadAvatarBuffer(uidI), loadAvatarBuffer(uid2)]);
+                        const avatars = [avatar1, avatar2].filter(Boolean);
+                        if (!avatars.length)
+                        	avatars.push(await buildPairCard({ style: 3, uid1: uidI, uid2, name1, name2, percent: lovePercent }));
 
                         return message.reply({
-                                body: getLang("success", name1, name2, lovePercent),
-                                attachment: [
-                                        await getStreamFromURL(apiUrl1),
-                                        await getStreamFromURL(apiUrl2)
-                                ]
+                        	body: getLang("success", name1, name2, lovePercent),
+                        	attachment: avatars
                         }, () => {
                                 api.setMessageReaction("✅", event.messageID, () => {}, true);
                         });

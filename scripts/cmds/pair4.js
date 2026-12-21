@@ -70,9 +70,9 @@ module.exports = {
                         let matchCandidates = [];
 
                         if (myGender === "MALE") {
-                                matchCandidates = users.filter((u) => u.gender === "FEMALE" && u.id !== event.senderID);
+                                matchCandidates = users.filter((u) => u.gender === "FEMALE" && u.id !== event.senderID && u.id !== api.getCurrentUserID());
                         } else if (myGender === "FEMALE") {
-                                matchCandidates = users.filter((u) => u.gender === "MALE" && u.id !== event.senderID);
+                                matchCandidates = users.filter((u) => u.gender === "MALE" && u.id !== event.senderID && u.id !== api.getCurrentUserID());
                         } else {
                                 matchCandidates = users.filter((u) => u.id !== event.senderID);
                         }
@@ -83,17 +83,20 @@ module.exports = {
                         }
 
                         const selectedMatch = matchCandidates[Math.floor(Math.random() * matchCandidates.length)];
-                        const apiUrl = await baseApiUrl();
-                        
-                        const { data } = await axios.get(`${apiUrl}/api/pair/mahmud?user1=${event.senderID}&user2=${selectedMatch.id}&style=4`, { 
-                                responseType: "arraybuffer" 
-                        });
-
-                        fs.writeFileSync(outputPath, Buffer.from(data));
 
                         const name1 = myData.name || "User";
                         const name2 = selectedMatch.name || "Partner";
                         const percentage = Math.floor(Math.random() * 100) + 1;
+
+                        const { buildPairCard } = require("./assets/funImage");
+                        fs.writeFileSync(outputPath, await buildPairCard({
+                        	style: 4,
+                        	uid1: event.senderID,
+                        	uid2: selectedMatch.id,
+                        	name1: name1,
+                        	name2: name2,
+                        	percent: percentage
+                        }));
 
                         return message.reply({
                                 body: getLang("success", name1, name2, percentage),

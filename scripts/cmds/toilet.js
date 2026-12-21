@@ -25,7 +25,7 @@ module.exports = {
     guide: "[mention/reply/UID]",
   },
 
-  onStart: async function({ api, event, args }) {
+  onStart: async function({ api, event, args, usersData }) {
     const obfuscatedAuthor = String.fromCharCode(77, 97, 104, 77, 85, 68); 
     if (module.exports.config.author !== obfuscatedAuthor) {
       return api.sendMessage(
@@ -52,22 +52,19 @@ module.exports = {
     }
 
     try {
-      const apiUrl = await baseApiUrl();
-      const url = `${apiUrl}/api/toilet?user=${id}`;
+      const { buildFunScene } = require("./assets/funImage");
+      const name = (await Promise.resolve(usersData.getName(id)).catch(() => null)) || "User";
+      const image = await buildFunScene({ type: "toilet", uid: id, name });
 
-      const response = await axios.get(url, { responseType: "arraybuffer" });
-      const filePath = path.join(__dirname, `toilet_${id}.png`);
-      fs.writeFileSync(filePath, response.data);
-      
       api.sendMessage(
-        { attachment: fs.createReadStream(filePath), body: "ওয়াক থু 🤮" },
+        { attachment: image, body: "ওয়াক থু 🤮" },
         threadID,
-        () => fs.unlinkSync(filePath),
+        () => api.setMessageReaction("✅", messageID, () => {}, true),
         messageID
       );
 
     } catch (err) {
-      api.sendMessage(`🥹error, contact MahMUD.`, threadID, messageID);
+      api.sendMessage(`🥹 দুঃখিত, ছবি বানাতে সমস্যা হয়েছে।`, threadID, messageID);
     }
   }
 };
