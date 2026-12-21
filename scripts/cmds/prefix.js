@@ -1,53 +1,56 @@
 const fs = require("fs-extra");
-const { utils } = global;
+
+const BOT_NAME = "RS. CHAT BOT V3";
+const PREFIX_CHECK_GIF = "https://files.catbox.moe/ddo1rt.gif";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function formatTime(date) {
   const hours = date.getHours();
-  const minutes = date.getMinutes().toString().padStart(2, '0');
-  const ampm = hours >= 12 ? 'PM' : 'AM';
-  const formattedHours = hours % 12 || 12;
-  return `${formattedHours}:${minutes} ${ampm}`;
+  const minutes = date.getMinutes().toString().padStart(2, "0");
+  const ampm = hours >= 12 ? "PM" : "AM";
+  return `${hours % 12 || 12}:${minutes} ${ampm}`;
 }
 
 function formatDate(date) {
-  const months = ["January", "February", "March", "April", "May", "June",
-                  "July", "August", "September", "October", "November", "December"];
-  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  
-  return {
-    day: date.getDate(),
-    month: months[date.getMonth()],
-    year: date.getFullYear(),
-    dayName: days[date.getDay()],
-    formatted: `${date.getDate()} ${months[date.getMonth()]} ${date.getFullYear()}`
-  };
+  return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+}
+
+function stamp(date = new Date()) {
+  return `${formatTime(date)} • ${formatDate(date)}`;
+}
+
+function card(icon, lines, footer = stamp()) {
+  return [
+    `╭─〔 ${icon} ${BOT_NAME} 〕`,
+    ...lines.map(line => (line ? `│ ${line}` : "│")),
+    `╰─〔 ⏱ ${footer} 〕`
+  ].join("\n");
 }
 
 async function getUserFirstName(api, userID) {
   try {
     const userInfo = await api.getUserInfo(userID);
-    if (userInfo[userID]?.name) {
-      return userInfo[userID].name.split(" ")[0] || userInfo[userID].name;
-    }
+    const name = userInfo[userID] && userInfo[userID].name;
+    if (name) return name.split(" ")[0] || name;
   } catch (err) {
     console.error("[prefix.js - getUserFirstName]", err);
   }
   return "User";
 }
 
-function getBDDate() {
-  return new Date(
-    new Date().toLocaleString("en-US", { timeZone: "Asia/Dhaka" })
-  );
+function uptimeText() {
+  const total = Math.floor(process.uptime());
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return `${hours}h ${minutes}m ${seconds}s`;
 }
-
-const BOT_NAME = "RS_RIFAT•¥"; // Don't Change 
-const PREFIX_CHECK_GIF = "https://files.catbox.moe/ddo1rt.gif";
 
 module.exports = {
   config: {
     name: "prefix",
-    version: "2.3",
+    version: "2.4",
     author: "Azadx69x",
     countDown: 5,
     role: 0,
@@ -93,123 +96,84 @@ module.exports = {
   onStart: async function (ctx) {
     try {
       const { message, role, args, commandName, event, threadsData, getLang, api } = ctx;
-        
+
       if (!args[0]) {
         return message.SyntaxError?.();
       }
-        
+
       if (args[0] === "reset") {
         await threadsData.set(event.threadID, null, "data.prefix");
         return message.reply(getLang("reset", global.GoatBot.config.prefix));
       }
 
       const newPrefix = args[0];
-      const formSet = { 
-        commandName, 
-        author: event.senderID, 
+      const formSet = {
+        commandName,
+        author: event.senderID,
         newPrefix,
         timestamp: Date.now()
       };
 
-      let confirmText = "";
       if (args[1] === "-g") {
         if (role < 2) return message.reply(getLang("onlyAdmin"));
         formSet.setGlobal = true;
-        confirmText = getLang("confirmGlobal");
       } else {
         formSet.setGlobal = false;
-        confirmText = getLang("confirmThisThread");
       }
-        
-      const userName = await getUserFirstName(api, event.senderID);
-        
-      const now = new Date();
-      const currentTime = formatTime(now);
-      const currentDate = formatDate(now);
 
-      const boxConfirm = `
-┌─❖
-│➥🤖 RS.RIFAT.BOT V-2
-├─•
-│➥⏰ Time : ${currentTime}
-│➥📅 Date : ${currentDate.formatted}
-│➥🗓️ Day : ${currentDate.dayName}
-├─•
-│➥👋 Hey ${userName}
-├─•
-│➥🔧 PREFIX CONFIRMATION
-│➥📝 Action: ${confirmText}
-│➥🔧 New Prefix: ${newPrefix}
-│➥🎯 Type: ${formSet.setGlobal ? "Global" : "Thread"}
-├─•
-│➥📊 SYSTEM STATS
-│➥⏳ Status: Waiting
-│➥👍 React to confirm
-│➥😊 RS.CHAT BOT AT YOUR SERVICE
-└─❖
-`.trim();
+      const userName = await getUserFirstName(api, event.senderID);
+      const currentPrefix = formSet.setGlobal
+        ? global.GoatBot.config.prefix
+        : ((await threadsData.get(event.threadID, "data.prefix")) || global.GoatBot.config.prefix);
+
+      const boxConfirm = card("🤖", [
+        `👋 Hey ${userName}`,
+        "",
+        `🔧 Prefix : ${currentPrefix} → ${newPrefix}`,
+        `🎯 Scope  : ${formSet.setGlobal ? "Global" : "Thread"}`,
+        "",
+        "👍 React to confirm"
+      ]);
 
       return message.reply(boxConfirm, (err, info) => {
         if (err) {
           console.error("[prefix.js - reply error]", err);
           return;
         }
-        
+
         if (!global.GoatBot.onReaction) {
           global.GoatBot.onReaction = new Map();
         }
-        
+
         formSet.messageID = info.messageID;
         formSet.userName = userName;
         global.GoatBot.onReaction.set(info.messageID, formSet);
-          
+
         setTimeout(() => {
-          if (global.GoatBot.onReaction?.has(info.messageID)) {
+          if (global.GoatBot.onReaction && global.GoatBot.onReaction.has(info.messageID)) {
             global.GoatBot.onReaction.delete(info.messageID);
           }
         }, 30 * 60 * 1000);
       });
     } catch (err) {
       console.error("[prefix.js - onStart]", err);
-      
-      const now = new Date();
-      const currentTime = formatTime(now);
-      
-      const errorBox = `
-┌─❖
-│➥🤖 RS. RIFAT•¥
-├─•
-│➥⏰ Time : ${currentTime}
-├─•
-│➥⚠️ ERROR OCCURRED
-│➥📝 Message: ${err.message || "Unknown error"}
-│➥🎯 Command: prefix
-├─•
-│➥📊 SYSTEM STATS
-│➥❌ Status: Failed
-│➥😊 RS.CHAT BOT AT YOUR SERVICE
-└─❖
-`.trim();
-      
-      ctx.message.reply(errorBox);
+      return ctx.message.reply(card("⚠️", [
+        "❌ Prefix change failed",
+        `📝 ${err.message || "Unknown error"}`
+      ]));
     }
   },
 
   onReaction: async function (ctx) {
     try {
-      const { message, threadsData, event, Reaction, getLang, api } = ctx;
-        
+      const { message, threadsData, event, Reaction, api } = ctx;
+
       if (!Reaction || event.userID !== Reaction.author) {
         return;
       }
 
-      const { author, newPrefix, setGlobal, messageID, userName } = Reaction;
-        
-      let changedByName = userName || await getUserFirstName(api, event.userID);
-        
-      const now = new Date();
-      const currentTime = formatTime(now);
-      const currentDate = formatDate(now);
+      const { newPrefix, setGlobal, messageID, userName } = Reaction;
+      const changedByName = userName || await getUserFirstName(api, event.userID);
 
       if (setGlobal) {
         global.GoatBot.config.prefix = newPrefix;
@@ -219,219 +183,123 @@ module.exports = {
           console.error("[prefix.js - write config]", err);
           throw new Error("Failed to save global configuration");
         }
-        
-        const successBox = `
-┌─❖
-│➥🤖 RS.RIFAT.BOT V-2
-├─•
-│➥⏰ Time : ${currentTime}
-│➥📅 Date : ${currentDate.formatted}
-│➥🗓️ Day : ${currentDate.dayName}
-├─•
-│➥👋 Hey ${changedByName}
-├─•
-│➥✅ PREFIX CHANGED
-│➥🌐 Global Prefix Updated
-│➥🔧 New Prefix: ${newPrefix}
-│➥🎯 Type: Global
-├─•
-│➥📊 SYSTEM STATS
-│➥✅ Status: Success
-│➥😊 RS.CHAT BOT AT YOUR SERVICE
-└─❖
-`.trim();
-        
-        await message.reply(successBox);
       } else {
         await threadsData.set(event.threadID, newPrefix, "data.prefix");
-        
-        const successBox = `
-┌─❖
-│➥🤖 RS.RIFAT.BOT V-2
-├─•
-│➥⏰ Time : ${currentTime}
-│➥📅 Date : ${currentDate.formatted}
-│➥🗓️ Day : ${currentDate.dayName}
-├─•
-│➥👋 Hey ${changedByName}
-├─•
-│➥✅ PREFIX CHANGED
-│➥💬 Thread Prefix Updated
-│➥🔧 New Prefix: ${newPrefix}
-│➥🎯 Type: Thread
-├─•
-│➥📊 SYSTEM STATS
-│➥✅ Status: Success
-│➥😊 RS.CHAT BOT AT YOUR SERVICE
-└─❖
-`.trim();
-        
-        await message.reply(successBox);
       }
-        
+
+      const chatPrefix = setGlobal
+        ? newPrefix
+        : ((await threadsData.get(event.threadID, "data.prefix")) || global.GoatBot.config.prefix);
+
+      await message.reply(card("✅", [
+        `👋 Hey ${changedByName}`,
+        "",
+        `🔧 Prefix updated : ${newPrefix}`,
+        `🎯 Scope : ${setGlobal ? "Global" : "Thread"}`,
+        `⚡ Global : ${global.GoatBot.config.prefix}`,
+        `💬 Chat   : ${chatPrefix}`
+      ]));
+
       try {
         await message.unsend(messageID);
       } catch (unsendErr) {
         console.error("[prefix.js - unsend error]", unsendErr);
       }
 
-      if (global.GoatBot.onReaction?.has(messageID)) {
+      if (global.GoatBot.onReaction && global.GoatBot.onReaction.has(messageID)) {
         global.GoatBot.onReaction.delete(messageID);
       }
 
     } catch (err) {
       console.error("[prefix.js - onReaction]", err);
-      
-      const now = new Date();
-      const currentTime = formatTime(now);
-      
-      const errorBox = `
-┌─❖
-│➥🤖 RS.RIFAT.BOT V-2
-├─•
-│➥⏰ Time : ${currentTime}
-├─•
-│➥⚠️ REACTION ERROR
-│➥📝 Message: ${err.message || "Unknown error"}
-├─•
-│➥📊 SYSTEM STATS
-│➥❌ Status: Failed
-│➥😊 RS.CHAT BOT AT YOUR SERVICE
-└─❖
-`.trim();
-      
-      ctx.message.reply(errorBox);
+      return ctx.message.reply(card("⚠️", [
+        "❌ Reaction failed",
+        `📝 ${err.message || "Unknown error"}`
+      ]));
     }
   },
 
   onChat: async function (ctx) {
     try {
       const { event, message, api, threadsData } = ctx;
-        
-      const msgBody = event.body ? event.body.trim().toLowerCase() : '';
+
+      const msgBody = event.body ? event.body.trim().toLowerCase() : "";
       if (msgBody !== "prefix") return;
-        
+
       const userName = await getUserFirstName(api, event.senderID);
-        
-      let memberCount = "Unknown";
+
+      let memberCount = "?";
       try {
         const threadInfo = await api.getThreadInfo(event.threadID);
-        memberCount = threadInfo.participantIDs.length.toString();
+        memberCount = String(threadInfo.participantIDs.length);
       } catch (err) {
         console.error("[prefix.js - getThreadInfo]", err);
       }
-        
-      let threadPrefix;
+
+      let threadPrefix = null;
       try {
         threadPrefix = await threadsData.get(event.threadID, "data.prefix");
       } catch (err) {
         console.error("[prefix.js - get thread prefix]", err);
-        threadPrefix = null;
       }
-      
-      const systemPrefix = global.GoatBot.config.prefix;
-      const globalPrefix = systemPrefix;
-      const chatPrefix = threadPrefix || systemPrefix;
-        
-      const uptime = process.uptime();
-      const hoursUptime = Math.floor(uptime / 3600);
-      const minutesUptime = Math.floor((uptime % 3600) / 60);
-      const secondsUptime = Math.floor(uptime % 60);
-      const uptimeText = `${hoursUptime}h ${minutesUptime}m ${secondsUptime}s`;
-        
-      const now = new Date();
-      const currentTime = formatTime(now);
-      const currentDate = formatDate(now);
-        
-      const boxMessage = `
-┌─❖
-│➥🤖 RS.RIFAT.BOT V-2
-├─•
-│➥⏰ Time : ${currentTime}
-│➥📅 Date : ${currentDate.formatted}
-│➥🗓️ Day : ${currentDate.dayName}
-├─•
-│➥👋 Hey ${userName}
-├─•
-│➥📋 PREFIX INFO
-├─•
-│➥🌐 Global Prefix: ${globalPrefix}
-│➥🛸 Chat Prefix: ${chatPrefix}
-├─•
-│➥📊 SYSTEM STATS
-│➥🕰️ Uptime: ${uptimeText}
-│➥📝 GC Members: ${memberCount}
-│➥😊 RS.CHAT BOT AT YOUR SERVICE
-└─❖
-`.trim();
-        
-      let stream;
+
+      const globalPrefix = global.GoatBot.config.prefix;
+
+      const boxMessage = card("🤖", [
+        `👋 Hey ${userName}`,
+        "",
+        `⚡ Global : ${globalPrefix}`,
+        `💬 Chat   : ${threadPrefix || globalPrefix}`,
+        "",
+        `🕰 Uptime : ${uptimeText()}`,
+        `👥 Members : ${memberCount}`
+      ]);
+
+      let stream = null;
       try {
         stream = await global.utils.getStreamFromURL(PREFIX_CHECK_GIF);
       } catch (gifErr) {
         console.error("[prefix.js - GIF error]", gifErr);
-        stream = null;
       }
-      
-      if (stream) {
-        return message.reply({
-          body: boxMessage,
-          attachment: stream
-        });
-      } else {
-        return message.reply(boxMessage);
-      }
-      
+
+      return stream
+        ? message.reply({ body: boxMessage, attachment: stream })
+        : message.reply(boxMessage);
+
     } catch (err) {
       console.error("[prefix.js - onChat]", err);
-      
-      const now = new Date();
-      const currentTime = formatTime(now);
-      
-      const errorBox = `
-┌─❖
-│➥🤖 RS.RIFAT.BOT V-2
-├─•
-│➥⏰ Time : ${currentTime}
-├─•
-│➥⚠️ CHAT TRIGGER ERROR
-│➥📝 Message: ${err.message || "Unknown error"}
-├─•
-│➥📊 SYSTEM STATS
-│➥❌ Status: Failed
-│➥😊 RS.CHAT BOT AT YOUR SERVICE
-└─❖
-`.trim();
-      
-      ctx.message.reply(errorBox);
+      return ctx.message.reply(card("⚠️", [
+        "❌ Prefix info failed",
+        `📝 ${err.message || "Unknown error"}`
+      ]));
     }
   },
-    
-  onLoad: function() {
+
+  onLoad: function () {
     if (global.prefixCleanupInterval) {
       clearInterval(global.prefixCleanupInterval);
     }
-    
+
     global.prefixCleanupInterval = setInterval(() => {
       if (global.GoatBot.onReaction) {
         const now = Date.now();
         let cleaned = 0;
-        
+
         for (const [messageID, data] of global.GoatBot.onReaction.entries()) {
           if (now - (data.timestamp || 0) > 30 * 60 * 1000) {
             global.GoatBot.onReaction.delete(messageID);
             cleaned++;
           }
         }
-        
+
         if (cleaned > 0) {
           console.log(`[prefix.js] Cleaned up ${cleaned} stale reactions`);
         }
       }
     }, 10 * 60 * 1000);
   },
-    
-  onUnload: function() {
+
+  onUnload: function () {
     if (global.prefixCleanupInterval) {
       clearInterval(global.prefixCleanupInterval);
       delete global.prefixCleanupInterval;
