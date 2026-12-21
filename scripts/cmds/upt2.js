@@ -130,16 +130,16 @@ function buildReport(event) {
     `│  ⎙ MQTT    : ${state.mqtt}`,
     "├─ Bot",
     `│  ⎙ Version : v${version}`,
-    "╰─ Author: rX"
+    "╰─ Author: RS. RIFAT"
   ].join("\n");
 }
 
 module.exports = {
   config: {
     name: "upt2",
-    aliases: ["runtime2", "status2"],
+    aliases: ["upt", "runtime2", "status2"],
     version: "1.4.0",
-    author: "rX",
+    author: "RS. RIFAT",
     countDown: 5,
     role: 0,
     shortDescription: "Show bot status with a random Messenger avatar effect",
