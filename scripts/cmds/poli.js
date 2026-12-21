@@ -27,33 +27,21 @@ module.exports = {
     api.sendMessage("𝐖𝐚𝐢𝐭 𝐤𝐨𝐫𝐨 𝐣𝐚𝐧 <😘", event.threadID, event.messageID);
 
     try {
-      const styles = ["ultra detailed", "4k resolution", "realistic lighting", "artstation"];
-      const seed = Date.now();
-
       const { generateAiImage } = require("./assets/funImage");
+      const buffer = await generateAiImage(`${prompt}, ultra detailed, 4k, cinematic lighting`, { seed: Date.now(), attempts: 2 });
+      const filePath = path.join(cacheDir, `generated_${Date.now()}.png`);
+      fs.writeFileSync(filePath, buffer);
 
-      const imagePaths = (await Promise.all(styles.map(async (style, i) => {
-        try {
-          const buffer = await generateAiImage(`${prompt}, ${style}`, { seed: seed + i });
-          const filePath = path.join(cacheDir, `generated_${Date.now()}_${i}.png`);
-          fs.writeFileSync(filePath, buffer);
-          return filePath;
-        } catch (e) {
-          return null;
-        }
-      }))).filter(Boolean);
-
-      if (!imagePaths.length) throw new Error("image generation failed");
-
-      const attachments = imagePaths.map(p => fs.createReadStream(p));
-      message.reply({
-        body: "✅ | Here are images generated from your prompt:",
-        attachment: attachments
+      return message.reply({
+        body: `✅ | 🎨 ${prompt.slice(0, 120)}`,
+        attachment: fs.createReadStream(filePath)
+      }, () => {
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
       });
 
     } catch (error) {
-      console.error("Image generation error:", error);
-      message.reply("❌ | Couldn't generate images. Try again later.");
+      console.error("Image generation error:", error.message);
+      return message.reply("❌ | AI ছবি সার্ভিস এখন ব্যস্ত (ফ্রি লিমিট), ৪৫ সেকেন্ড পর আবার চেষ্টা করো।");
     }
   }
 };

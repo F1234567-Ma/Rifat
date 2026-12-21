@@ -424,22 +424,91 @@ async function enhanceImage(url) {
 	return canvas.toBuffer("image/png");
 }
 
-async function generateAiImage(prompt, { width = 512, height = 512, seed, attempts = 6 } = {}) {
+// pollinations.ai free tier allows one image per 45s per network; it answers 402
+// with a "Retry after Ns" hint that we honour instead of guessing.
+const POLLINATIONS_GAP = 46000;
+let pollinationsLastSuccess = 0;
+
+function retryAfterMs(err) {
+	const data = err && err.response && err.response.data;
+	let text = "";
+	if (Buffer.isBuffer(data)) text = data.toString("utf8");
+	else if (typeof data === "string") text = data;
+	else if (data) text = JSON.stringify(data);
+	const match = /retry after (\d+)s/i.exec(text);
+	return match ? Math.min((Number(match[1]) + 1) * 1000, 50000) : 0;
+}
+
+async function generateAiImage(prompt, { width = 512, height = 512, seed, attempts = 3 } = {}) {
+	const safeSeed = Math.abs(Math.floor(Number(seed ?? Math.random() * 1e9))) % 2147483647;
 	const url = "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt)
-		+ `?width=${width}&height=${height}&nologo=true&seed=${seed ?? Math.floor(Math.random() * 1e9)}`;
+		+ `?width=${width}&height=${height}&nologo=true&seed=${safeSeed}`;
 
 	let lastError;
 	for (let attempt = 1; attempt <= attempts; attempt++) {
+		const gap = pollinationsLastSuccess + POLLINATIONS_GAP - Date.now();
+		if (pollinationsLastSuccess && gap > 0) await new Promise(resolve => setTimeout(resolve, gap));
+
 		try {
-			const res = await axios.get(url, { responseType: "arraybuffer", timeout: 120000 });
-			if (res.data && res.data.length > 1000) return Buffer.from(res.data);
+			const res = await axios.get(url, {
+				responseType: "arraybuffer",
+				timeout: 120000,
+				headers: { "User-Agent": "Mozilla/5.0" },
+				validateStatus: status => status === 200
+			});
+			if (res.data && res.data.length > 1000) {
+				pollinationsLastSuccess = Date.now();
+				return Buffer.from(res.data);
+			}
 			lastError = new Error("empty image response");
-		} catch (err) {
-			lastError = err;
 		}
-		await new Promise(resolve => setTimeout(resolve, Math.min(3000 * attempt, 15000)));
+		catch (err) {
+			lastError = err;
+			const hint = retryAfterMs(err);
+			await new Promise(resolve => setTimeout(resolve, hint || 5000));
+		}
 	}
 	throw lastError || new Error("image generation failed");
+}
+
+async function buildCoupleDp({ uid, name = "User", side = "boy", seed = 0 }) {
+	const size = 640;
+	const themes = {
+		boy: { bg: ["#1f4037", "#99f2c8"], ring: "#ffffff", label: "BOY" },
+		girl: { bg: ["#4e54c8", "#8f94fb"], ring: "#ffffff", label: "GIRL" }
+	};
+	const theme = themes[side] || themes.boy;
+	const canvas = createCanvas(size, size);
+	const ctx = canvas.getContext("2d");
+
+	drawBackground(ctx, size, size, theme.bg, 10);
+
+	const avatar = await loadAvatar(uid, 480);
+	const radius = 200, cx = size / 2, cy = size / 2 - 30;
+
+	ctx.beginPath();
+	ctx.arc(cx, cy, radius + 14, 0, Math.PI * 2);
+	ctx.fillStyle = "rgba(255,255,255,0.16)";
+	ctx.fill();
+	ctx.lineWidth = 12;
+	ctx.strokeStyle = theme.ring;
+	ctx.stroke();
+
+	if (avatar) circleImage(ctx, avatar, cx, cy, radius);
+	else placeholder(ctx, cx, cy, radius, name);
+
+	const short = String(name).length > 16 ? String(name).slice(0, 15) + "…" : String(name);
+	ctx.fillStyle = "#ffffff";
+	ctx.font = `bold 40px ${NAME_FONT}`;
+	ctx.textAlign = "center";
+	ctx.textBaseline = "alphabetic";
+	ctx.fillText(short, cx, size - 92);
+
+	ctx.font = "bold 28px Arial";
+	ctx.fillStyle = "rgba(255,255,255,0.75)";
+	ctx.fillText(theme.label + " • COUPLE DP", cx, size - 44);
+
+	return canvas.toBuffer("image/png");
 }
 
 async function removeBackground(url, tolerance = 32) {
@@ -497,4 +566,4 @@ async function removeBackground(url, tolerance = 32) {
 	return canvas.toBuffer("image/png");
 }
 
-module.exports = { isAvailable, saveTempBuffer, loadAvatar, loadAvatarBuffer, loadEmoji, buildPairCard, buildFunScene, buildActionScene, buildSayImage, enhanceImage, generateAiImage, removeBackground };
+module.exports = { isAvailable, saveTempBuffer, buildCoupleDp, loadAvatar, loadAvatarBuffer, loadEmoji, buildPairCard, buildFunScene, buildActionScene, buildSayImage, enhanceImage, generateAiImage, removeBackground };

@@ -46,26 +46,35 @@ module.exports = {
                 }
         },
 
-        onStart: async function ({ api, event, args, message, getLang }) {
+        onStart: async function ({ api, event, args, message, usersData, getLang }) {
                 const authorName = String.fromCharCode(77, 97, 104, 77, 85, 68);
                 if (this.config.author !== authorName) {
                         return api.sendMessage("You are not authorized to change the author name.", event.threadID, event.messageID);
                 }
 
                 try {
-                        const { generateAiImage } = require("./assets/funImage");
-
                         if (args[0] === "list") {
                                 return message.reply(getLang("total", "∞ (generated on demand)"));
                         }
 
-                        const seed = Math.floor(Math.random() * 1e6);
-                        const boy = await generateAiImage("anime couple matching profile picture, boy, aesthetic, soft lighting", { width: 512, height: 512, seed });
-                        const girl = await generateAiImage("anime couple matching profile picture, girl, aesthetic, soft lighting", { width: 512, height: 512, seed });
+                        const { buildCoupleDp, saveTempBuffer } = require("./assets/funImage");
 
-                        if (!boy || !girl) return message.reply(getLang("noData"));
+                        let boyUid = event.senderID;
+                        let girlUid = null;
 
-                        const { saveTempBuffer } = require("./assets/funImage");
+                        if (event.type === "message_reply" && event.messageReply) girlUid = event.messageReply.senderID;
+                        else if (event.mentions && Object.keys(event.mentions).length) girlUid = Object.keys(event.mentions)[0];
+
+                        if (!girlUid && args[0]) girlUid = args[0];
+                        if (!girlUid) girlUid = event.senderID;
+
+                        const nameOf = async (uid) => (await Promise.resolve(usersData?.getName?.(uid)).catch(() => null)) || "User";
+
+                        const [boyName, girlName] = await Promise.all([nameOf(boyUid), nameOf(girlUid)]);
+
+                        const boy = await buildCoupleDp({ uid: boyUid, name: boyName, side: "boy" });
+                        const girl = await buildCoupleDp({ uid: girlUid, name: girlName, side: "girl" });
+
                         const files = [saveTempBuffer(boy, "cdp_boy"), saveTempBuffer(girl, "cdp_girl")];
 
                         return message.reply({
