@@ -27,8 +27,8 @@ module.exports.onStart = async ({ event, api, args, usersData }) => {
 
     const imgPath = __dirname + `/cache/mygirl_${user1}_${user2}.png`;
     const { buildActionScene } = require("./assets/funImage");
-    const name1 = (await Promise.resolve(usersData.getName(user1)).catch(() => null)) || "User";
-    const name2 = (await Promise.resolve(usersData.getName(user2)).catch(() => null)) || "Partner";
+    const name1 = (await Promise.resolve(usersData?.getName?.(user1)).catch(() => null)) || "User";
+    const name2 = (await Promise.resolve(usersData?.getName?.(user2)).catch(() => null)) || "Partner";
     const image = await buildActionScene({ type: "myboy", uid1: user1, uid2: user2, name1, name2 });
     fs.writeFileSync(imgPath, image);
 

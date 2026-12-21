@@ -46,14 +46,18 @@ module.exports = {
     }
 
     try {
-      const { buildFunScene } = require("./assets/funImage");
-      const name = (await Promise.resolve(usersData.getName(id)).catch(() => null)) || "User";
+      const { buildFunScene, saveTempBuffer } = require("./assets/funImage");
+      const name = (await Promise.resolve(usersData?.getName?.(id)).catch(() => null)) || "User";
       const image = await buildFunScene({ type: "tokai", uid: id, name });
+      const filePath = saveTempBuffer(image, "tokai");
 
       api.sendMessage(
-        { attachment: image, body: "টোকাই 🐸" },
+        { attachment: fs.createReadStream(filePath), body: "টোকাই 🐸" },
         threadID,
-        () => api.setMessageReaction("✅", messageID, () => {}, true),
+        () => {
+          api.setMessageReaction("✅", messageID, () => {}, true);
+          if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+        },
         messageID
       );
 

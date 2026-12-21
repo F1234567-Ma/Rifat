@@ -1,6 +1,5 @@
+const fs = require("fs");
 const axios = require("axios");
-
-const { getStreamFromURL } = global.utils;
 
 module.exports = {
         config: {
@@ -52,43 +51,49 @@ module.exports = {
                 try {
                         const uidI = event.senderID;
                         const threadData = await threadsData.get(event.threadID);
-                        const senderInfo = threadData.members.find(mem => mem.userID == uidI);
-                        const gender1 = senderInfo?.gender;
+                        const members = (threadData.members || []).filter(mem => mem.userID && mem.inGroup !== false);
 
-                        if (!gender1 || (gender1 !== "MALE" && gender1 !== "FEMALE")) {
-                                return message.reply(getLang("noGender"));
+                        if (!members.length) return message.reply(getLang("noGender"));
+
+                        const senderInfo = members.find(mem => String(mem.userID) === String(uidI));
+                        const gender1 = String(senderInfo?.gender || "UNKNOWN").toUpperCase();
+
+                        let candidates;
+                        if (gender1 === "MALE" || gender1 === "FEMALE") {
+                                const oppositeGender = gender1 === "MALE" ? "FEMALE" : "MALE";
+                                candidates = members.filter(mem =>
+                                        String(mem.gender).toUpperCase() === oppositeGender && String(mem.userID) !== String(uidI)
+                                );
+                        }
+                        else candidates = [];
+
+                        if (!candidates.length) {
+                                candidates = members.filter(mem => String(mem.userID) !== String(uidI));
                         }
 
-                        const oppositeGender = gender1 === "MALE" ? "FEMALE" : "MALE";
-                        const candidates = threadData.members.filter(
-                                member => member.gender === oppositeGender && member.inGroup && member.userID !== uidI
-                        );
-
-                        if (candidates.length === 0) {
-                                api.setMessageReaction("🥺", event.messageID, () => {}, true);
-                                return message.reply(getLang("noMatch", oppositeGender.toLowerCase()));
+                        if (!candidates.length) {
+                                api.setMessageReaction("\u{1f97a}", event.messageID, () => {}, true);
+                                return message.reply(getLang("noMatch", "opposite"));
                         }
 
-                        api.setMessageReaction("⏳", event.messageID, () => {}, true);
+                        api.setMessageReaction("\u{23f3}", event.messageID, () => {}, true);
 
                         const matched = candidates[Math.floor(Math.random() * candidates.length)];
                         const uid2 = matched.userID;
-                        const name1 = await usersData.getName(uidI);
-                        const name2 = await usersData.getName(uid2);
+                        const name1 = (await usersData?.getName?.(uidI).catch(() => null)) || senderInfo?.name || "User";
+                        const name2 = (await usersData?.getName?.(uid2).catch(() => null)) || matched.name || "Partner";
                         const lovePercent = Math.floor(Math.random() * 36) + 65;
 
-
-                        const { loadAvatarBuffer, buildPairCard } = require("./assets/funImage");
-                        const [avatar1, avatar2] = await Promise.all([loadAvatarBuffer(uidI), loadAvatarBuffer(uid2)]);
-                        const avatars = [avatar1, avatar2].filter(Boolean);
-                        if (!avatars.length)
-                        	avatars.push(await buildPairCard({ style: 3, uid1: uidI, uid2, name1, name2, percent: lovePercent }));
+                        const { buildPairCard, saveTempBuffer } = require("./assets/funImage");
+                        const image = await buildPairCard({ style: 5, uid1: uidI, uid2, name1, name2, percent: lovePercent });
+                        const filePath = saveTempBuffer(image, "pair6");
 
                         return message.reply({
-                        	body: getLang("success", name1, name2, lovePercent),
-                        	attachment: avatars
+                                body: getLang("success", name1, name2, lovePercent),
+                                attachment: fs.createReadStream(filePath)
                         }, () => {
-                                api.setMessageReaction("✅", event.messageID, () => {}, true);
+                                api.setMessageReaction("\u2705", event.messageID, () => {}, true);
+                                if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
                         });
 
                 } catch (err) {

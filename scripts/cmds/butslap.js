@@ -46,8 +46,8 @@ module.exports = {
     try {
       const filePath = path.join(__dirname, `slap_${id2}.png`);
       const { buildActionScene } = require("./assets/funImage");
-      const name1 = (await Promise.resolve(usersData.getName(id)).catch(() => null)) || "User";
-      const name2 = (await Promise.resolve(usersData.getName(id2)).catch(() => null)) || "Partner";
+      const name1 = (await Promise.resolve(usersData?.getName?.(id)).catch(() => null)) || "User";
+      const name2 = (await Promise.resolve(usersData?.getName?.(id2)).catch(() => null)) || "Partner";
       const image = await buildActionScene({ type: "buttslap", uid1: id, uid2: id2, name1, name2 });
       fs.writeFileSync(filePath, image);
 

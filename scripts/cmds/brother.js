@@ -64,8 +64,8 @@ module.exports = {
                         const waitMsg = await message.reply(getLang("wait"));
 
                         const { buildActionScene } = require("./assets/funImage");
-                        const name1 = (await Promise.resolve(usersData.getName(user1)).catch(() => null)) || "User";
-                        const name2 = (await Promise.resolve(usersData.getName(user2)).catch(() => null)) || "Partner";
+                        const name1 = (await Promise.resolve(usersData?.getName?.(user1)).catch(() => null)) || "User";
+                        const name2 = (await Promise.resolve(usersData?.getName?.(user2)).catch(() => null)) || "Partner";
                         const image = await buildActionScene({ type: "bro", uid1: user1, uid2: user2, name1, name2 });
                         fs.writeFileSync(imgPath, image);
 

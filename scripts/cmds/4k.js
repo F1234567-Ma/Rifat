@@ -1,4 +1,6 @@
 const axios = require("axios");
+const fs = require("fs");
+const path = require("path");
 
 module.exports = {
         config: {
@@ -61,16 +63,19 @@ module.exports = {
                 api.setMessageReaction("😘", event.messageID, () => {}, true);
 
                 try {
-                        const { enhanceImage } = require("./assets/funImage");
+                        const { enhanceImage, saveTempBuffer } = require("./assets/funImage");
                         const image = await enhanceImage(imgUrl);
+                        const filePath = saveTempBuffer(image, "hd");
 
                         if (waitMsg?.messageID) api.unsendMessage(waitMsg.messageID);
                         api.setMessageReaction("🪽", event.messageID, () => {}, true);
 
                         return api.sendMessage({
                                 body: getLang("success"),
-                                attachment: image
-                        }, event.threadID, event.messageID);
+                                attachment: fs.createReadStream(filePath)
+                        }, event.threadID, () => {
+                                if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+                        }, event.messageID);
 
                 } catch (err) {
                         console.error("Error in 4k command:", err);

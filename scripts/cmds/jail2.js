@@ -35,7 +35,7 @@ module.exports = {
    try {
     const filePath = path.join(__dirname, `jail_${id2}.png`);
     const { buildActionScene } = require("./assets/funImage");
-    const name1 = (await Promise.resolve(usersData.getName(id2)).catch(() => null)) || "User";
+    const name1 = (await Promise.resolve(usersData?.getName?.(id2)).catch(() => null)) || "User";
     const image = await buildActionScene({ type: "jail", uid1: id2, name1 });
     fs.writeFileSync(filePath, image);
 

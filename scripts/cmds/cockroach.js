@@ -68,7 +68,7 @@ module.exports = {
                         api.setMessageReaction("🪳", event.messageID, () => {}, true);
                         
                         const { buildActionScene } = require("./assets/funImage");
-                        const name1 = (await Promise.resolve(usersData.getName(id)).catch(() => null)) || "User";
+                        const name1 = (await Promise.resolve(usersData?.getName?.(id)).catch(() => null)) || "User";
                         const image = await buildActionScene({ type: "cockroach", uid1: id, name1 });
                         fs.writeFileSync(filePath, image);
 

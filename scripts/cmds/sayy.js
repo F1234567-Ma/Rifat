@@ -1,4 +1,6 @@
 const axios = require("axios");
+const fs = require("fs");
+const path = require("path");
 
 module.exports = {
         config: {
@@ -51,12 +53,13 @@ module.exports = {
                 try {
                         api.setMessageReaction("⏳", event.messageID, () => {}, true);
 
-                        const { buildSayImage } = require("./assets/funImage");
+                        const { buildSayImage, saveTempBuffer } = require("./assets/funImage");
                         const image = await buildSayImage(text);
+                        const filePath = saveTempBuffer(image, "say");
 
                         return message.reply({
                                 body: "",
-                                attachment: image
+                                attachment: fs.createReadStream(filePath)
                         }, () => {
                                 api.setMessageReaction("🪽", event.messageID, () => {}, true);
                         });

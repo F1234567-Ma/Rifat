@@ -1,4 +1,6 @@
 const axios = require("axios");
+const fs = require("fs");
+const path = require("path");
 
 module.exports = {
         config: {
@@ -63,9 +65,14 @@ module.exports = {
 
                         if (!boy || !girl) return message.reply(getLang("noData"));
 
+                        const { saveTempBuffer } = require("./assets/funImage");
+                        const files = [saveTempBuffer(boy, "cdp_boy"), saveTempBuffer(girl, "cdp_girl")];
+
                         return message.reply({
                                 body: getLang("success"),
-                                attachment: [boy, girl]
+                                attachment: files.map(f => fs.createReadStream(f))
+                        }, () => {
+                                for (const f of files) if (fs.existsSync(f)) fs.unlinkSync(f);
                         });
 
                 } catch (err) {

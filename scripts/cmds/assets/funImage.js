@@ -1,14 +1,51 @@
 const path = require("path");
+const fs = require("fs");
 const axios = require("axios");
-const Canvas = require("canvas");
-const { createCanvas, loadImage } = Canvas;
+
+let Canvas = null;
+let canvasError = null;
+try {
+	Canvas = require("canvas");
+}
+catch (err) {
+	canvasError = err;
+	console.error("[funImage] canvas module unavailable:", err.message);
+}
+
+function isAvailable() {
+	return !!Canvas;
+}
+
+function requireCanvas() {
+	if (!Canvas) throw new Error("canvas module is missing on this server: " + (canvasError ? canvasError.message : "unknown error"));
+}
+
+const createCanvas = (...args) => {
+	requireCanvas();
+	return Canvas.createCanvas(...args);
+};
+const loadImage = (...args) => {
+	requireCanvas();
+	return Canvas.loadImage(...args);
+};
 
 try {
-	Canvas.registerFont(path.join(__dirname, "font", "Noto Emoji Regular 400.ttf"), { family: "NotoEmoji" });
-	Canvas.registerFont(path.join(__dirname, "font", "NotoSansBengali-Regular.ttf"), { family: "Bengali" });
-	Canvas.registerFont(path.join(__dirname, "font", "NotoSansBengali-Bold.ttf"), { family: "BengaliBold" });
+	if (Canvas) {
+		Canvas.registerFont(path.join(__dirname, "font", "Noto Emoji Regular 400.ttf"), { family: "NotoEmoji" });
+		Canvas.registerFont(path.join(__dirname, "font", "NotoSansBengali-Regular.ttf"), { family: "Bengali" });
+		Canvas.registerFont(path.join(__dirname, "font", "NotoSansBengali-Bold.ttf"), { family: "BengaliBold" });
+	}
 }
 catch (e) { }
+
+const TEMP_DIR = path.join(__dirname, "..", "cache");
+
+function saveTempBuffer(buffer, prefix = "img") {
+	if (!fs.existsSync(TEMP_DIR)) fs.mkdirSync(TEMP_DIR, { recursive: true });
+	const filePath = path.join(TEMP_DIR, `${prefix}_${Date.now()}_${Math.floor(Math.random() * 1e6)}.png`);
+	fs.writeFileSync(filePath, buffer);
+	return filePath;
+}
 
 const NAME_FONT = "BengaliBold, Bengali, Arial";
 
@@ -409,10 +446,12 @@ async function removeBackground(url, tolerance = 32) {
 	const image = await fetchImage(url, 30000);
 	if (!image) throw new Error("could not download the image");
 
-	const width = image.width, height = image.height;
+	const maxSide = 1600;
+	const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+	const width = Math.round(image.width * scale), height = Math.round(image.height * scale);
 	const canvas = createCanvas(width, height);
 	const ctx = canvas.getContext("2d");
-	ctx.drawImage(image, 0, 0);
+	ctx.drawImage(image, 0, 0, width, height);
 
 	const data = ctx.getImageData(0, 0, width, height);
 	const px = data.data;
@@ -458,4 +497,4 @@ async function removeBackground(url, tolerance = 32) {
 	return canvas.toBuffer("image/png");
 }
 
-module.exports = { loadAvatar, loadAvatarBuffer, loadEmoji, buildPairCard, buildFunScene, buildActionScene, buildSayImage, enhanceImage, generateAiImage, removeBackground };
+module.exports = { isAvailable, saveTempBuffer, loadAvatar, loadAvatarBuffer, loadEmoji, buildPairCard, buildFunScene, buildActionScene, buildSayImage, enhanceImage, generateAiImage, removeBackground };

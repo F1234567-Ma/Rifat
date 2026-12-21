@@ -59,8 +59,8 @@ module.exports = {
                         api.setMessageReaction("⏳", event.messageID, () => {}, true);
                         
                         const { buildActionScene } = require("./assets/funImage");
-                        const name1 = (await Promise.resolve(usersData.getName(senderID)).catch(() => null)) || "User";
-                        const name2 = (await Promise.resolve(usersData.getName(targetID)).catch(() => null)) || "Partner";
+                        const name1 = (await Promise.resolve(usersData?.getName?.(senderID)).catch(() => null)) || "User";
+                        const name2 = (await Promise.resolve(usersData?.getName?.(targetID)).catch(() => null)) || "Partner";
                         const image = await buildActionScene({ type: "bed", uid1: senderID, uid2: targetID, name1, name2 });
                         fs.writeFileSync(imgPath, image);
 

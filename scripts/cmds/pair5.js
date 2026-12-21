@@ -56,12 +56,12 @@ module.exports = {
                         api.setMessageReaction("😘", event.messageID, () => {}, true);
 
                         const threadData = await api.getThreadInfo(event.threadID);
-                        const users = threadData.userInfo;
+                        const users = threadData.userInfo || threadData.members || [];
                         const myData = users.find((u) => u.id === event.senderID);
 
-                        if (!myData || !myData.gender) return message.reply(getLang("noGender"));
+                        if (!myData) return message.reply(getLang("noGender"));
 
-                        const myGender = myData.gender.toUpperCase();
+                        const myGender = String(myData.gender || "UNKNOWN").toUpperCase();
                         let matchCandidates = [];
 
                         if (myGender === "MALE") {
@@ -69,6 +69,10 @@ module.exports = {
                         } else if (myGender === "FEMALE") {
                                 matchCandidates = users.filter((u) => u.gender === "MALE" && u.id !== event.senderID && u.id !== api.getCurrentUserID());
                         } else {
+                                matchCandidates = users.filter((u) => u.id !== event.senderID && u.id !== api.getCurrentUserID());
+                        }
+
+                        if (matchCandidates.length === 0) {
                                 matchCandidates = users.filter((u) => u.id !== event.senderID);
                         }
                         
