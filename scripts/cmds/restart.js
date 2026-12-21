@@ -1,21 +1,11 @@
 const fs = require("fs-extra");
 const os = require("os");
+const { card, stamp } = require("./assets/msgCard");
 
-const BOT_NAME = "RS. CHAT BOT V3";
+const EFFECTS = ["hearts", "gift", "confetti", "fire", "newyear", "valentine", "avatar_love", "avatar_laugh"];
 
-function stamp(date = new Date()) {
-  const time = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-  const day = date.getDate();
-  const month = date.toLocaleString("en-US", { month: "short" });
-  return `${time} • ${day} ${month} ${date.getFullYear()}`;
-}
-
-function card(icon, lines, footer = stamp()) {
-  return [
-    `╭─〔 ${icon} ${BOT_NAME} 〕`,
-    ...lines.map(line => (line ? `│ ${line}` : "│")),
-    `╰─〔 ⏱ ${footer} 〕`
-  ].join("\n");
+function pickEffect() {
+  return EFFECTS[Math.floor(Math.random() * EFFECTS.length)];
 }
 
 module.exports = {
@@ -51,7 +41,7 @@ module.exports = {
 
     const pathFile = `${tmpDir}/restart.txt`;
     if (fs.existsSync(pathFile)) {
-      setTimeout(() => {
+      setTimeout(async () => {
         try {
           const [tid, startTime] = fs.readFileSync(pathFile, "utf-8").split(" ");
           const restartTime = ((Date.now() - startTime) / 1000).toFixed(2);
@@ -68,7 +58,11 @@ module.exports = {
             "🟢 Status : Online & Ready"
           ], stamp(now));
 
-          api.sendMessage(msg, tid);
+          try {
+            await api.sendMessage({ body: msg, textEffect: pickEffect() }, tid);
+          } catch (effectErr) {
+            await api.sendMessage(msg, tid);
+          }
           fs.unlinkSync(pathFile);
         } catch (e) {
           console.error("Restart message error:", e);

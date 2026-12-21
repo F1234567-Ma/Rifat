@@ -1,31 +1,38 @@
 const fs = require("fs-extra");
+const { card } = require("./assets/msgCard");
 
-const BOT_NAME = "RS. CHAT BOT V3";
 const PREFIX_CHECK_GIF = "https://files.catbox.moe/ddo1rt.gif";
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// Messenger effects are picked per message and never twice in a row, so each
+// reply animates differently. Avatar effects need their own GIF upload, so the
+// "prefix" info card (which already carries a GIF) sticks to text effects.
+const TEXT_EFFECTS = ["hearts", "gift", "confetti", "fire", "halloween", "nomnom", "newyear", "valentine", "antivalentine"];
+const AVATAR_EFFECTS = ["avatar_love", "avatar_angry", "avatar_laugh", "avatar_cry"];
+const ALL_EFFECTS = TEXT_EFFECTS.concat(AVATAR_EFFECTS);
 
-function formatTime(date) {
-  const hours = date.getHours();
-  const minutes = date.getMinutes().toString().padStart(2, "0");
-  const ampm = hours >= 12 ? "PM" : "AM";
-  return `${hours % 12 || 12}:${minutes} ${ampm}`;
+let lastEffect = null;
+
+function pickEffect(pool = ALL_EFFECTS) {
+  const choices = pool.filter(effect => effect !== lastEffect);
+  const effect = (choices.length ? choices : pool)[Math.floor(Math.random() * (choices.length ? choices.length : pool.length))];
+  lastEffect = effect;
+  return effect;
 }
 
-function formatDate(date) {
-  return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
-}
-
-function stamp(date = new Date()) {
-  return `${formatTime(date)} • ${formatDate(date)}`;
-}
-
-function card(icon, lines, footer = stamp()) {
-  return [
-    `╭─〔 ${icon} ${BOT_NAME} 〕`,
-    ...lines.map(line => (line ? `│ ${line}` : "│")),
-    `╰─〔 ⏱ ${footer} 〕`
-  ].join("\n");
+// Sends with a random effect, and retries the same form without the effect if
+// the effect send is rejected, so a reply is never lost to an effect failure.
+async function sendEffect(api, threadID, form, replyTo, callback, pool) {
+  const withEffect = { ...form, textEffect: pickEffect(pool) };
+  try {
+    return replyTo
+      ? await api.sendMessage(withEffect, threadID, callback, replyTo)
+      : await api.sendMessage(withEffect, threadID, callback);
+  } catch (err) {
+    console.error("[prefix.js - effect send]", err && (err.error || err.message) ? (err.error || err.message) : err);
+    return replyTo
+      ? await api.sendMessage(form, threadID, callback, replyTo)
+      : await api.sendMessage(form, threadID, callback);
+  }
 }
 
 async function getUserFirstName(api, userID) {
@@ -135,7 +142,7 @@ module.exports = {
         "👍 React to confirm"
       ]);
 
-      return message.reply(boxConfirm, (err, info) => {
+      return sendEffect(api, event.threadID, { body: boxConfirm }, null, (err, info) => {
         if (err) {
           console.error("[prefix.js - reply error]", err);
           return;
@@ -191,14 +198,16 @@ module.exports = {
         ? newPrefix
         : ((await threadsData.get(event.threadID, "data.prefix")) || global.GoatBot.config.prefix);
 
-      await message.reply(card("✅", [
-        `👋 Hey ${changedByName}`,
-        "",
-        `🔧 Prefix updated : ${newPrefix}`,
-        `🎯 Scope : ${setGlobal ? "Global" : "Thread"}`,
-        `⚡ Global : ${global.GoatBot.config.prefix}`,
-        `💬 Chat   : ${chatPrefix}`
-      ]));
+      await sendEffect(api, event.threadID, {
+        body: card("✅", [
+          `👋 Hey ${changedByName}`,
+          "",
+          `🔧 Prefix updated : ${newPrefix}`,
+          `🎯 Scope : ${setGlobal ? "Global" : "Thread"}`,
+          `⚡ Global : ${global.GoatBot.config.prefix}`,
+          `💬 Chat   : ${chatPrefix}`
+        ])
+      });
 
       try {
         await message.unsend(messageID);
@@ -262,9 +271,8 @@ module.exports = {
         console.error("[prefix.js - GIF error]", gifErr);
       }
 
-      return stream
-        ? message.reply({ body: boxMessage, attachment: stream })
-        : message.reply(boxMessage);
+      const form = stream ? { body: boxMessage, attachment: stream } : { body: boxMessage };
+      return sendEffect(api, event.threadID, form, event.messageID, null, TEXT_EFFECTS);
 
     } catch (err) {
       console.error("[prefix.js - onChat]", err);

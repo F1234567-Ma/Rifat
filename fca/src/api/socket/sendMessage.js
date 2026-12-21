@@ -25,22 +25,23 @@ var EMOJI_SIZES = { small: 1, medium: 2, large: 3 };
 // NOM_NOM_DASH=6, NEW_YEARS=7, VALENTINES_DAY=8, ANTI_VALENTINES=9,
 // AVATAR_LOVE=1000 … AVATAR_CRY=1003).
 var TEXT_EFFECTS = {
-    hearts: "1", heart: "1", love: "1",
+    hearts: "1", heart: "1", love: "1", like: "1",
     gift: "2", present: "2", box: "2", giftbox: "2",
     confetti: "3", party: "3", celebrate: "3", celebration: "3",
     fire: "4", flame: "4", hot: "4",
     halloween: "5",
-    nomnom: "6", nom_nom: "6", nom_nom_dash: "6",
-    newyear: "7", newyears: "7", new_years: "7",
+    nomnom: "6", nom_nom: "6", nom_nom_dash: "6", nom: "6", chocolate: "6",
+    newyear: "7", newyears: "7", new_year: "7", new_years: "7",
     valentine: "8", valentines: "8", valentines_day: "8",
-    antivalentines: "9", anti_valentines: "9"
+    antivalentine: "9", antivalentines: "9", anti_valentine: "9", anti_valentines: "9",
+    broken_heart: "9"
 };
 
 var AVATAR_EFFECTS = {
-    avatar_love: "1000",
-    avatar_angry: "1001", avatar_anger: "1001",
-    avatar_laugh: "1002",
-    avatar_cry: "1003"
+    avatar_love: "1000", avatar_heart: "1000",
+    avatar_angry: "1001", avatar_anger: "1001", angry: "1001",
+    avatar_laugh: "1002", laugh: "1002",
+    avatar_cry: "1003", cry: "1003"
 };
 
 var EFFECT_KEYS = ["textEffect", "power_up_style"];
@@ -61,7 +62,8 @@ function resolveEffect(effect) {
     if (effect === null || effect === undefined) return null;
     var str = typeof effect === "number" ? String(effect) : String(effect).trim();
     if (!str) return null;
-    var key = str.toLowerCase();
+    // Accept "New Year", "new-year" and "new_year" alike.
+    var key = str.toLowerCase().replace(/[\s-]+/g, "_");
     if (AVATAR_EFFECTS[key]) return Number(AVATAR_EFFECTS[key]);
     if (TEXT_EFFECTS[key]) return Number(TEXT_EFFECTS[key]);
     if (/^\d+$/.test(str)) return Number(str);
@@ -233,7 +235,7 @@ module.exports = function (defaultFuncs, api, ctx) {
                     }
                 }
             } catch (effectErr) {
-                logger("sendMessage avatar effect GIF attach failed: " + (effectErr && effectErr.message ? effectErr.message : effectErr), "warn");
+                logger.warn("sendMessage", "avatar effect GIF attach failed: " + (effectErr && effectErr.message ? effectErr.message : effectErr));
             }
         }
 
@@ -346,7 +348,7 @@ module.exports = function (defaultFuncs, api, ctx) {
             try {
                 await globalAntiSuspension.prepareBeforeMessage(threadID, msg.body || "");
             } catch (err) {
-                logger("AntiSuspension prepareBeforeMessage error: " + (err && err.message ? err.message : err), "warn");
+                logger.warn("AntiSuspension", "prepareBeforeMessage error: " + (err && err.message ? err.message : err));
             }
         }
 
