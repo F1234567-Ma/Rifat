@@ -322,7 +322,14 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 				return;
 				if (!command) {
 				if (!hideNotiMessage.commandNotFound && (!commandName || commandName.trim() === ""))
-					return await message.reply(utils.getText({ lang: langCode, head: "handlerEvents" }, "prefixOnly", prefix));
+					// Prefix typed on its own: reply with a random Messenger effect.
+					return await utils.sendMessageWithEffect(
+					        api,
+					        utils.getText({ lang: langCode, head: "handlerEvents" }, "prefixOnly", prefix),
+					        threadID,
+					        null,
+					        messageID
+					);
 				if (!hideNotiMessage.commandNotFound && commandName) {
 					const input = commandName.toLowerCase();
 					const allCommands = Array.from(GoatBot.commands.keys());

@@ -33,38 +33,6 @@ async function prefixMedia() {
   }
 }
 
-// Messenger effects are picked per message and never twice in a row, so each
-// reply animates differently. Avatar effects need their own GIF upload, so the
-// "prefix" info card (which already carries a GIF) sticks to text effects.
-const TEXT_EFFECTS = ["hearts", "gift", "confetti", "fire", "halloween", "nomnom", "newyear", "valentine", "antivalentine"];
-const AVATAR_EFFECTS = ["avatar_love", "avatar_angry", "avatar_laugh", "avatar_cry"];
-const ALL_EFFECTS = TEXT_EFFECTS.concat(AVATAR_EFFECTS);
-
-let lastEffect = null;
-
-function pickEffect(pool = ALL_EFFECTS) {
-  const choices = pool.filter(effect => effect !== lastEffect);
-  const effect = (choices.length ? choices : pool)[Math.floor(Math.random() * (choices.length ? choices.length : pool.length))];
-  lastEffect = effect;
-  return effect;
-}
-
-// Sends with a random effect, and retries the same form without the effect if
-// the effect send is rejected, so a reply is never lost to an effect failure.
-async function sendEffect(api, threadID, form, replyTo, callback, pool) {
-  const withEffect = { ...form, textEffect: pickEffect(pool) };
-  try {
-    return replyTo
-      ? await api.sendMessage(withEffect, threadID, callback, replyTo)
-      : await api.sendMessage(withEffect, threadID, callback);
-  } catch (err) {
-    console.error("[prefix.js - effect send]", err && (err.error || err.message) ? (err.error || err.message) : err);
-    return replyTo
-      ? await api.sendMessage(form, threadID, callback, replyTo)
-      : await api.sendMessage(form, threadID, callback);
-  }
-}
-
 async function getUserFirstName(api, userID) {
   try {
     const userInfo = await api.getUserInfo(userID);
@@ -172,7 +140,7 @@ module.exports = {
         "👍 React to confirm"
       ]);
 
-      return sendEffect(api, event.threadID, { body: boxConfirm }, null, (err, info) => {
+      return global.utils.sendMessageWithEffect(api, { body: boxConfirm }, event.threadID, (err, info) => {
         if (err) {
           console.error("[prefix.js - reply error]", err);
           return;
@@ -228,7 +196,7 @@ module.exports = {
         ? newPrefix
         : ((await threadsData.get(event.threadID, "data.prefix")) || global.GoatBot.config.prefix);
 
-      await sendEffect(api, event.threadID, {
+      await global.utils.sendMessageWithEffect(api, {
         body: card("✅", [
           `👋 Hey ${changedByName}`,
           "",
@@ -237,7 +205,7 @@ module.exports = {
           `⚡ Global : ${global.GoatBot.config.prefix}`,
           `💬 Chat   : ${chatPrefix}`
         ])
-      });
+      }, event.threadID);
 
       try {
         await message.unsend(messageID);
@@ -294,9 +262,12 @@ module.exports = {
         `👥 Members : ${memberCount}`
       ]);
 
+      // The clip card carries media, so it stays effect-free: an effect on a
+      // media message only shows Messenger's "sent with effect" placeholder.
       const stream = await prefixMedia();
-      const form = stream ? { body: boxMessage, attachment: stream } : { body: boxMessage };
-      return sendEffect(api, event.threadID, form, event.messageID, null, TEXT_EFFECTS);
+      return stream
+        ? api.sendMessage({ body: boxMessage, attachment: stream }, event.threadID, null, event.messageID)
+        : api.sendMessage(boxMessage, event.threadID, null, event.messageID);
 
     } catch (err) {
       console.error("[prefix.js - onChat]", err);

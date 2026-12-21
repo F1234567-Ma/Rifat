@@ -542,6 +542,58 @@ async function getStreamsFromAttachment(attachments) {
 	return streams;
 }
 
+// Messenger "send effects" (power_up_style): 1-9 are text effects, 1000-1003
+// are avatar effects. Avatar effects upload their own GIF on send, so they only
+// render on messages without a media attachment.
+const MESSAGE_EFFECTS = [
+        "hearts", "gift", "confetti", "fire", "halloween",
+        "nomnom", "newyear", "valentine", "antivalentine",
+        "avatar_love", "avatar_angry", "avatar_laugh", "avatar_cry"
+];
+const TEXT_MESSAGE_EFFECTS = MESSAGE_EFFECTS.filter(effect => !effect.startsWith("avatar_"));
+
+let lastMessageEffect = null;
+
+function pickMessageEffect(pool = TEXT_MESSAGE_EFFECTS) {
+        const choices = pool.filter(effect => effect !== lastMessageEffect);
+        const list = choices.length ? choices : pool;
+        lastMessageEffect = list[Math.floor(Math.random() * list.length)];
+        return lastMessageEffect;
+}
+
+// Sends `form` (string or sendMessage object) with a random effect and retries
+// with a second effect, then without any effect, so a reply is never lost.
+// Only an effect that actually went out is remembered, which keeps consecutive
+// messages from reusing it.
+async function sendMessageWithEffect(api, form, threadID, callback, replyToMessage, pool) {
+        const base = typeof form === "string" ? { body: form } : { ...form };
+        const hasMedia = Boolean(base.attachment);
+        // Text effects render on any message; avatar effects need their own GIF
+        // upload and show Messenger's placeholder when that upload is skipped.
+        const effectPool = (pool || TEXT_MESSAGE_EFFECTS).filter(effect => !hasMedia || !effect.startsWith("avatar_"));
+        const tried = [];
+
+        for (let attempt = 0; attempt < 3; attempt++) {
+                const effect = attempt < 2 ? nextEffect(effectPool, tried) : null;
+                if (effect) tried.push(effect);
+                try {
+                        const payload = effect ? { ...base, textEffect: effect } : base;
+                        const result = await api.sendMessage(payload, threadID, callback, replyToMessage);
+                        if (effect) lastMessageEffect = effect;
+                        return result;
+                }
+                catch (err) {
+                        log.warn("sendMessageWithEffect", `effect "${effect || "none"}" failed: ${err && (err.error || err.message) ? (err.error || err.message) : err}`);
+                }
+        }
+}
+
+function nextEffect(pool, tried) {
+        const choices = pool.filter(effect => !tried.includes(effect) && effect !== lastMessageEffect);
+        if (!choices.length) return null;
+        return choices[Math.floor(Math.random() * choices.length)];
+}
+
 async function getStreamFromURL(url = "", pathName = "", options = {}) {
 	if (!options && typeof pathName === "object") {
 		options = pathName;
@@ -1081,6 +1133,8 @@ const utils = {
 	getStreamsFromAttachment,
 	getStreamFromURL,
 	getStreamFromUrl: getStreamFromURL,
+        pickMessageEffect,
+        sendMessageWithEffect,
 	Prism,
 	translate,
 	shortenURL,
