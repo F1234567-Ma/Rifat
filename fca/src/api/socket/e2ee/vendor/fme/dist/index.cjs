@@ -5335,9 +5335,23 @@ var ClientController = class {
   // Lifecycle
   async connect(authConfig, sessionStorePath) {
     var _a2;
-    const appState = await this.authService.readAppState(authConfig);
-    const api = await this.gateway.login(appState);
-    this.gateway.configure(api);
+    let appState;
+    let api;
+    if (authConfig.api) {
+      // Reuse the caller's already-authenticated session. Logging in a second
+      // time with the same appState makes Facebook rotate the `xs` cookie and
+      // silently logs the browser (the session the cookies came from) out.
+      api = authConfig.api;
+      appState = await this.authService.readAppState({ appState: api.getAppState() });
+      this._ownsApi = false;
+    } else {
+      appState = await this.authService.readAppState(authConfig);
+      api = await this.gateway.login(appState);
+      this._ownsApi = true;
+    }
+    // Only reconfigure an api we created — the caller's api is already
+    // configured by its own listener and must not be touched.
+    if (this._ownsApi) this.gateway.configure(api);
     const userId = str((_a2 = api.getCurrentUserID) == null ? void 0 : _a2.call(api));
     const session = {
       userId,
@@ -5360,7 +5374,9 @@ var ClientController = class {
     (_b = this.e2eeSocket) == null ? void 0 : _b.close();
     this.e2eeSocket = null;
     if (!this.api) return;
-    this.gateway.stop(this.api);
+    // Never stop a listener owned by the caller — that would kill the bot's
+    // own MQTT listener.
+    if (this._ownsApi) this.gateway.stop(this.api);
     this.api = null;
   }
   // E2EE
@@ -6441,6 +6457,7 @@ var FBClient = class {
       {
         appStatePath: this.options.appStatePath,
         appState: this.options.appState,
+        api: this.options.api,
         platform: this.options.platform ?? "facebook"
       },
       this.options.sessionStorePath

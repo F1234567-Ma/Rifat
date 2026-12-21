@@ -28,7 +28,10 @@ const localMediaServer = require("./localMediaServer");
 // if the native/vendored device-kick conflict described below becomes an
 // issue for your deployment.
 function _nativeMediaEnabled() {
-    return process.env.FCA_E2EE_NATIVE !== "0";
+    // Off by default: the native engine cannot register a device while
+    // Facebook's ICDC fetch endpoint returns 404, and its stray socket gets
+    // the vendored socket kicked. Opt in with FCA_E2EE_NATIVE=1.
+    return process.env.FCA_E2EE_NATIVE === "1";
 }
 
 // Simple FIFO-bounded Map.set — evicts the oldest entry once maxSize is
@@ -128,9 +131,13 @@ class E2EEBridge {
         this.client = new FBClient({
             appState,
             platform: "facebook",
+            // Hand the engine the bot's own live session. A second login with
+            // the same cookies makes Facebook rotate `xs` and log the browser
+            // (the session the cookies were exported from) out.
+            api: this.api,
         });
 
-        logger.info("E2EE", "Bootstrapping auth via fb-messenger-e2ee (appState login)...");
+        logger.info("E2EE", "Reusing the bot's live session (no second login)...");
         const connectResult = await this.client.connect();
         const resolvedUserId = connectResult && connectResult.userId;
 
@@ -401,7 +408,7 @@ class E2EEBridge {
         // accept the resulting socket churn.
         const _nativeEnabled = _nativeMediaEnabled();
         if (!_nativeEnabled) {
-            logger.info("E2EE", "[native-group] native engine disabled (FCA_E2EE_NATIVE=0) — vendored socket kept exclusive to avoid server-side device kicks");
+            logger.info("E2EE", "[native-group] native engine disabled — vendored socket kept exclusive to avoid server-side device kicks");
         }
         try {
             if (!_nativeEnabled) throw { _skipNative: true };

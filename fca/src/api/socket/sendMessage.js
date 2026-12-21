@@ -324,8 +324,17 @@ module.exports = function (defaultFuncs, api, ctx) {
 
         // Auto-detect isSingleUser from ctx.threadTypes if not explicitly provided.
         // parseDelta in listenMqtt.js populates ctx.threadTypes[senderID] = 'dm' | 'group'
-        if (isSingleUser === undefined && ctx.threadTypes) {
-            isSingleUser = ctx.threadTypes[String(threadID)] === 'dm';
+        if (isSingleUser === undefined) {
+            var _tid = String(threadID);
+            if (ctx.threadTypes && ctx.threadTypes[_tid])
+                isSingleUser = ctx.threadTypes[_tid] === 'dm';
+            else if (_tid.includes('@') && !_tid.includes('g.us') && !_tid.includes('.g.'))
+                // Uncached E2EE thread (e.g. first reply after a restart). A
+                // non-group JID is a DM; without this the reply goes over MQTT
+                // and Facebook drops it inside an encrypted thread.
+                isSingleUser = true;
+            else
+                isSingleUser = false;
         }
 
         // Rate-limit / pace outbound sends so the bot never floods a thread
