@@ -12,3 +12,11 @@ scripts/events/tmp/
 scripts/events/data/
 scripts/tmp/
 Fca_Database/
+
+# ytdl-core writes cached player scripts into cwd
+*-base.js
+*-player-script.js
+
+# generated command output
+scripts/cmds/*.png
+!scripts/cmds/assets/**
