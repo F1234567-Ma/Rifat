@@ -45,7 +45,7 @@ module.exports.config = {
   shortDescription: "AI auto teach chat (Simsimi-style)",
   longDescription: "AI auto teach with Teach & List support + Typing effect",
   guide: "{pn} [query]\n{pn} list\n{pn} teach [Question] - [Reply]\n{pn} react [Question] - [Emoji]\n{pn} edit [Question] - [OldReply] - [NewReply]\n{pn} remove/rm [Question] - [Reply]\n{pn} del (reply to bot's wrong answer)\n{pn} msg [trigger]\n{pn} msg [trigger] -20 (custom show limit)\n{pn} autoteach on/off (per-thread)\n{pn} autoteach on/off global (all threads default)",
-  aliases: ["maria", "hippi"],
+  aliases: ["maria", "hippi", "bby", "bot"],
   envConfig: {}
 };
 
@@ -387,7 +387,7 @@ module.exports.onChat = async function ({ api, event, usersData }) {
   const text = event.body?.toLowerCase().trim();
 
   const senderName = await getUserName(api, event.senderID, usersData);
-  const triggers = ["baby", "bby", "bbz", "mari"];
+  const triggers = ["baby", "bby", "bbz", "mari", "bot"];
   const uid = getBotUID(api);
 
   if (isBotMentioned(event, uid)) {
@@ -413,7 +413,7 @@ module.exports.onChat = async function ({ api, event, usersData }) {
     }
   }
 
-  const matchPrefix = /^(baby|bby|bbz|mari)\s+/i;
+  const matchPrefix = /^(baby|bby|bbz|mari|bot)\s+/i;
   if (matchPrefix.test(text)) {
     const query = text.replace(matchPrefix, "").trim();
     if (!query) return;
