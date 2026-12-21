@@ -1,7 +1,16 @@
 const fs = require("fs-extra");
 
 const BOT_NAME = "RS. CHAT BOT V3";
-const PREFIX_CHECK_GIF = "https://files.catbox.moe/ddo1rt.gif";
+
+// এখানে আপনার ৪টি ভিডিও বা GIF এর ডাইরেক্ট লিংক বসান
+const PREFIX_VIDEOS = [
+  "https://files.catbox.moe/rr8dip.mp4",
+  "https://files.catbox.moe/haj36u.mp4",
+  "https://files.catbox.moe/jsxz8w.mp4",
+  "https://files.catbox.moe/yuoyhr.mp4"
+];
+
+let videoIndex = 0; // প্রতিবার আলাদা আলাদা ভিডিও দেওয়ার জন্য
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -255,11 +264,19 @@ module.exports = {
         `👥 Members : ${memberCount}`
       ]);
 
+      // সিরিয়ালি একটির পর একটি ভিডিও সিলেক্ট করা
+      const validLinks = PREFIX_VIDEOS.filter(url => url && url.trim() !== "");
       let stream = null;
-      try {
-        stream = await global.utils.getStreamFromURL(PREFIX_CHECK_GIF);
-      } catch (gifErr) {
-        console.error("[prefix.js - GIF error]", gifErr);
+
+      if (validLinks.length > 0) {
+        const selectedVideoUrl = validLinks[videoIndex % validLinks.length];
+        videoIndex = (videoIndex + 1) % validLinks.length;
+
+        try {
+          stream = await global.utils.getStreamFromURL(selectedVideoUrl);
+        } catch (vidErr) {
+          console.error("[prefix.js - Video error]", vidErr);
+        }
       }
 
       return stream
