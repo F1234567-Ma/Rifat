@@ -1,16 +1,18 @@
-// code from goatstore
-// api: https://store.agi.bd
 const fs = require("fs");
-const path = require("path");
-const axios = require("axios");
+const path = require("pathst axios = require("axios");
+
+const DEBUG = false;
+function log(...args) { if (DEBUG) console.log(...args); }
+function logError(...args) { if (DEBUG) console.error(...args); }
+
 module.exports = {
   config: {
     name: "goatstore",
-    aliases: ["gs", "cmdstore"],
-    version: "20.0.0",
-    author: "Mirai Team",
-    countDown: 3,
+    aliases: ["gs", "cmdstore", "commandstore"],
+    version: "0.1",
+    author: "rX",
     role: 2,
+    countDown: 10,
     shortDescription: "GoatBot Store — Search, AutoUpdate, Install, Upload, AutoSync",
     longDescription: "Browse, install, upload, and autosync GoatBot commands and events from the MiraiStore API. Auto-detects your cmds/events folder naming. The bare-menu shows only the daily-use commands — every subcommand lives here in the guide.",
     category: "system",
@@ -19,7 +21,9 @@ module.exports = {
         "{pn} — Menu / Notifications\n" +
         "{pn} <id | file name> — Search commands only\n" +
         "{pn} -a <name> — All files by an author\n" +
+        "{pn} -al <alias> — Search commands by alias\n" +
         "{pn} -c <goat|mirai|other|category> — Browse a framework or category\n" +
+        "{pn} -c goatcmd|goatevent|miraicmd|miraievent — Browse one file-type bucket\n" +
         "{pn} -e <name> — Search events\n" +
         "{pn} -e install <id> — Install as event\n" +
         "{pn} -e upload <fileName> — Upload an event file\n" +
@@ -30,14 +34,9 @@ module.exports = {
         "{pn} like <id> — Like\n" +
         "{pn} trend — Trending\n" +
         "{pn} upload <fileName> — Upload a command file\n" +
+        "{pn} -s — Settings (AutoSync, AutoUpdate, Frame)\n" +
         "{pn} sync — Manual sync\n" +
         "{pn} dirs — Show & re-detect cmds/events locations\n" +
-        "{pn} pr add <uid> — Add premium user (admin, or reply to a msg)\n" +
-        "{pn} pr remove <uid> — Remove premium user (admin)\n" +
-        "{pn} pr upload <cmdname> — Mark a command premium (admin)\n" +
-        "{pn} pr delete <cmdname> — Unmark a command (admin)\n" +
-        "{pn} pr author add|remove <authorname> — Premium by author (admin)\n" +
-        "{pn} pr list — Show premium state (admin)\n" +
         "Reply \"in\" to a single result — Install\n" +
         "Reply \"in <id>\" to a list result — Install"
     },
@@ -45,200 +44,70 @@ module.exports = {
   }
 };
 
-const API_URL_JSON = "https://raw.githubusercontent.com/abdullahrx07/X-api/main/MaRiA/baseApiUrl.json";
-const HARD_FALLBACK_BASE = "https://store.agi.bd";
-function envOverride() {
-  const v = process.env.STORE_API_BASE;
-  return v && v.startsWith("http") ? v.replace(/\/$/, "") : null;
-}
-let _apiBase = null;
-let _apiBaseFetchedAt = 0;
-const API_BASE_TTL_MS = 5 * 60 * 1000;
+const PRIMARY_BASE = "https://cloudrx.cyou";
 
-async function getApiBase() {
-  const override = envOverride();
-  if (override) return override;
-  const now = Date.now();
-  if (_apiBase && now - _apiBaseFetchedAt < API_BASE_TTL_MS) return _apiBase;
-  try {
-    const res = await axios.get(API_URL_JSON, { timeout: 8000 });
-    const store = res.data && (res.data.store || res.data.Store);
-    if (store && typeof store === "string" && store.startsWith("http")) {
-      _apiBase = store.replace(/\/$/, "");
-      _apiBaseFetchedAt = now;
-      return _apiBase;
-    }
-  } catch (err) {
-    console.error("[goatstore] failed to fetch store API URL:", err.message);
-  }
-  if (!_apiBase) _apiBase = HARD_FALLBACK_BASE;
-  _apiBaseFetchedAt = now;
-  return _apiBase;
-}
+const REQ_WINDOW_MS = 10 * 1000;
+const REQ_MAX_PER_WINDOW = 12;
+const REQ_MIN_GAP_MS = 150;
 
-async function storeGet(pathSuffix, config) {
-  const primaryBase = await getApiBase();
-  try {
-    return await axios.get(`${primaryBase}${pathSuffix}`, config);
-  } catch (err) {
-    if (primaryBase === HARD_FALLBACK_BASE) throw err;
-    console.error(`[goatstore] primary API failed (${primaryBase}), retrying via backup: ${HARD_FALLBACK_BASE}`);
-    return await axios.get(`${HARD_FALLBACK_BASE}${pathSuffix}`, config);
-  }
-}
+const BOT_FP = `bot:${module.exports.config.author || "goatstore"}`;
 
-async function storePost(pathSuffix, data, config) {
-  const primaryBase = await getApiBase();
-  try {
-    return await axios.post(`${primaryBase}${pathSuffix}`, data, config);
-  } catch (err) {
-    if (primaryBase === HARD_FALLBACK_BASE) throw err;
-    console.error(`[goatstore] primary API failed (${primaryBase}), retrying via backup: ${HARD_FALLBACK_BASE}`);
-    return await axios.post(`${HARD_FALLBACK_BASE}${pathSuffix}`, data, config);
-  }
-}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const _reqTimes = [];
+let _reqChain = Promise.resolve();
 
-const premium = (function () {
-
-  let state = { adminUid: null, premiumUsers: [], premiumCommands: [], premiumAuthors: [] };
-  let _lastRefresh = 0;
-  const REFRESH_INTERVAL = 1000 * 60 * 5;
-  let _refreshing = null;
-
-  function normUid(uid) { return String(uid == null ? "" : uid).trim(); }
-  function normName(s) { return String(s == null ? "" : s).trim().toLowerCase(); }
-
-  function refresh(force = false) {
-    if (!force && Date.now() - _lastRefresh < REFRESH_INTERVAL) return Promise.resolve(state);
-    if (_refreshing) return _refreshing;
-    _refreshing = (async () => {
-      try {
-        const res = await storeGet(`/miraistore/premium`);
-        if (res.data && !res.data.error) {
-          state = {
-            adminUid: res.data.adminUid || state.adminUid || null,
-            premiumUsers: res.data.premiumUsers || [],
-            premiumCommands: res.data.premiumCommands || [],
-            premiumAuthors: res.data.premiumAuthors || []
-          };
-          _lastRefresh = Date.now();
-        }
-      } catch (_) {
-      } finally {
-        _refreshing = null;
+function _schedule(makeReq) {
+  const run = _reqChain.then(async () => {
+    for (;;) {
+      const now = Date.now();
+      while (_reqTimes.length && now - _reqTimes[0] >= REQ_WINDOW_MS) _reqTimes.shift();
+      if (_reqTimes.length >= REQ_MAX_PER_WINDOW) {
+        await sleep(REQ_WINDOW_MS - (now - _reqTimes[0]) + 10);
+        continue;
       }
-      return state;
-    })();
-    return _refreshing;
-  }
-
-  function isAdmin(senderId) { return !!state.adminUid && normUid(senderId) === state.adminUid; }
-
-  function isPremiumUser(senderId) { return state.premiumUsers.some(u => normUid(u) === normUid(senderId)); }
-
-  function isPremiumAuthor(author) { return state.premiumAuthors.some(a => normName(a) === normName(author)); }
-
-  function isPremiumCmd(cmdName, author) {
-    if (cmdName) {
-      if (state.premiumCommands.some(c => normName(c) === normName(cmdName))) return true;
+      const last = _reqTimes[_reqTimes.length - 1] || 0;
+      if (now - last < REQ_MIN_GAP_MS) { await sleep(REQ_MIN_GAP_MS - (now - last)); continue; }
+      break;
     }
-    return isPremiumAuthor(author);
-  }
+    _reqTimes.push(Date.now());
+    return makeReq();
+  });
+  _reqChain = run.then(() => {}, () => {});
+  return run;
+}
 
-  function isPremiumViewer(senderId) { return isAdmin(senderId) || isPremiumUser(senderId); }
+function blockedMs(err) {
+  const s = Number(err?.response?.data?.remainingSeconds);
+  return Number.isFinite(s) && s > 0 ? s * 1000 : 0;
+}
 
-  function isFiltered(cmdName, author, senderId) { return isPremiumCmd(cmdName, author) && !isPremiumViewer(senderId); }
-  function canExecutePremium(senderId) { return isAdmin(senderId) || isPremiumUser(senderId); }
-  function isAdminViewer(senderId) { return isAdmin(senderId); }
-
-  async function mutate(action, value, senderId) {
-    try {
-      const res = await storePost(`/miraistore/premium`, { senderId, action, value });
-      const data = res.data || {};
-      if (Array.isArray(data.premiumUsers)) {
-        state = {
-          adminUid: data.adminUid || state.adminUid || null,
-          premiumUsers: data.premiumUsers,
-          premiumCommands: data.premiumCommands || [],
-          premiumAuthors: data.premiumAuthors || []
-        };
-        _lastRefresh = Date.now();
-      }
-      if (data.error) return { ok: false, error: data.error };
-      return { ok: data.ok !== false };
-    } catch (e) {
-      return { ok: false, error: e.response?.data?.error || "Premium API error." };
+async function _send(makeReq, attempt = 0) {
+  try {
+    return await _schedule(makeReq);
+  } catch (err) {
+    const wait = blockedMs(err);
+    if (wait > 0 && attempt < 2) {
+      const ms = Math.min(wait, 5 * 60 * 1000) + 500;
+      logError(`[goatstore] store rate limit hit — waiting ${Math.ceil(ms / 1000)}s before retrying`);
+      await sleep(ms);
+      return _send(makeReq, attempt + 1);
     }
+    throw err;
   }
+}
 
-  async function addPremiumUser(uid, senderId) {
-    const u = normUid(uid);
-    if (!u) return { ok: false, error: "UID required" };
-    if (isAdmin(u)) return { ok: false, error: "Admin is already premium by default" };
-    return mutate("addUser", u, senderId);
-  }
+async function storeGet(pathSuffix, config = {}) {
+  const cfg = { ...config, params: { ...(config.params || {}) }, headers: { ...(config.headers || {}) } };
+  if (!cfg.params.clientFp && !/clientFp=/.test(pathSuffix)) cfg.params.clientFp = BOT_FP;
+  return _send(() => axios.get(`${PRIMARY_BASE}${pathSuffix}`, cfg));
+}
 
-  async function removePremiumUser(uid, senderId) {
-    const u = normUid(uid);
-    if (!u) return { ok: false, error: "UID required" };
-    return mutate("removeUser", u, senderId);
-  }
-
-  async function addPremiumCmd(cmdName, senderId) {
-    const n = normName(cmdName);
-    if (!n) return { ok: false, error: "Command name required" };
-    return mutate("addCommand", n, senderId);
-  }
-
-  async function removePremiumCmd(cmdName, senderId) {
-    const n = normName(cmdName);
-    if (!n) return { ok: false, error: "Command name required" };
-    return mutate("removeCommand", n, senderId);
-  }
-
-  async function addPremiumAuthor(author, senderId) {
-    const a = normName(author);
-    if (!a) return { ok: false, error: "Author name required" };
-    return mutate("addAuthor", a, senderId);
-  }
-
-  async function removePremiumAuthor(author, senderId) {
-    const a = normName(author);
-    if (!a) return { ok: false, error: "Author name required" };
-    return mutate("removeAuthor", a, senderId);
-  }
-
-  function listPremium() {
-    return {
-      adminUid: state.adminUid,
-      premiumUsers: [...state.premiumUsers],
-      premiumCommands: [...state.premiumCommands],
-      premiumAuthors: [...state.premiumAuthors]
-    };
-  }
-
-  refresh(true);
-
-  return {
-    isAdmin,
-    isPremiumUser,
-    isPremiumAuthor,
-    isPremiumCmd,
-    isPremiumViewer,
-    canExecutePremium,
-    isFiltered,
-    isAdminViewer,
-    addPremiumUser,
-    removePremiumUser,
-    addPremiumCmd,
-    removePremiumCmd,
-    addPremiumAuthor,
-    removePremiumAuthor,
-    listPremium,
-    refresh
-  };
-})();
-
+async function storePost(pathSuffix, data, config = {}) {
+  const body = { ...(data || {}) };
+  if (!body.clientFp) body.clientFp = BOT_FP;
+  const cfg = { ...config, headers: { ...(config.headers || {}) } };
+  return _send(() => axios.post(`${PRIMARY_BASE}${pathSuffix}`, body, cfg));
+}
 
 async function checkAbuseGuard(senderID) {
   try {
@@ -289,8 +158,7 @@ function saveSyncCache(cache) {
 let _autoupdateInFlight = false;
 
 async function stampUploadCode(code) {
-  const apiBase = await getApiBase();
-  return `// code from goatstore\n// api: ${apiBase}\n${code}`;
+  return `// code from goatstore\n// api: ${PRIMARY_BASE}\n${code}`;
 }
 
 function hashContent(content) {
@@ -311,47 +179,6 @@ function cmpVer(a, b) {
   }
   return 0;
 }
-
-function extractConfigBlock(src) {
-  const idx = src.search(/\bconfig\s*[:=]\s*\{/);
-  if (idx === -1) return src;
-  const braceStart = src.indexOf("{", idx);
-  if (braceStart === -1) return src;
-  let depth = 0;
-  for (let i = braceStart; i < src.length; i++) {
-    if (src[i] === "{") depth++;
-    else if (src[i] === "}") {
-      depth--;
-      if (depth === 0) return src.slice(braceStart, i + 1);
-    }
-  }
-  return src.slice(braceStart);
-}
-
-function detectFramework(code) {
-  const configBlock = extractConfigBlock(code);
-
-  const hasCredits    = /\bcredits\s*:/.test(configBlock);
-  const hasPermission = /\bhasPerm(?:i)?ssion\s*[:(]/i.test(configBlock);
-  if (hasCredits && hasPermission) return "mirai";
-
-  const hasAuthor = /\bauthor\s*:/.test(configBlock);
-  const hasRole   = /\brole\s*:/.test(configBlock);
-  if (hasAuthor && hasRole) return "goat";
-
-  const isGoatStructure =
-    /module\.exports\s*=\s*\{/.test(code) &&
-    /onStart\s*[:(]|onChat\s*[:(]|onLoad\s*[:(]/.test(code);
-  if (isGoatStructure) return "goat";
-
-  const isMiraiStructure =
-    /module\.exports\.config\s*=/.test(code) ||
-    /module\.exports\.run\s*=/.test(code);
-  if (isMiraiStructure) return "mirai";
-
-  return "other";
-}
-
 
 const EVENTS_NAME_PATTERNS = ["events", "event"];
 const SCAN_SKIP_DIRS = new Set(["node_modules", ".git", ".cache", ".github", "dist", "build"]);
@@ -462,11 +289,10 @@ async function checkSelfUpdate() {
 
 async function getTodayUpdates(senderID = null) {
   try {
-    const res = await storeGet(`/miraistore/list?limit=50&framework=goat&clientFp=${encodeURIComponent(senderID || "")}`);
+    const res = await storeGet(`/miraistore/list?limit=50&clientFp=${encodeURIComponent(senderID || "")}`);
     const today = new Date().toDateString();
     return (res.data.commands || [])
       .filter(cmd => new Date(cmd.uploadDate).toDateString() === today)
-      .filter(cmd => premium.isPremiumViewer(senderID) || !premium.isPremiumCmd(cmd.name, cmd.author));
   } catch (_) { return []; }
 }
 
@@ -480,12 +306,6 @@ async function getTrending(limit = 5) {
   return null;
 }
 
-// ── Developer avatar sync ──────────────────────────────────────────────────────
-// A bot that has goatstore.js installed publishes its OWN account profile
-// picture as its developer avatar. GoatBot's FCA API exposes the picture in
-// the getUserInfo() result (thumbSrc / profileUrl / imageSrc, depending on
-// FCA version), so we read it there and POST it to /miraistore/profile. The
-// GET first means a restart with an unchanged avatar doesn't re-send it.
 async function fetchBotAvatar(api) {
   let botId = null;
   try { botId = api.getCurrentUserID(); } catch (_) {}
@@ -527,9 +347,9 @@ async function reportBotAvatar(api, { force = false } = {}) {
     }
 
     await storePost(`/miraistore/profile`, { author, avatarUrl, clientFp: `avatar:${author}` });
-    console.log(`[goatstore] developer avatar reported for "${author}"`);
+    log(`[goatstore] developer avatar reported for "${author}"`);
   } catch (err) {
-    console.error("[goatstore] avatar report failed:", err.response?.data?.error || err.message);
+    logError("[goatstore] avatar report failed:", err.response?.data?.error || err.message);
   }
 }
 
@@ -543,10 +363,6 @@ async function runAutoSync() {
 
   const cache = loadSyncCache();
 
-  // The store caps rewrites at 2 per bot per rolling minute. Sync at that
-  // pace instead of hammering the API: after two rewrites, pause for the
-  // rest of the minute before continuing. New entries aren't counted here
-  // (the server only charges the rewrite path).
   let rewritesThisMinute = 0;
   const paceRewrites = async (isRewrite) => {
     if (!isRewrite) return;
@@ -569,31 +385,28 @@ async function runAutoSync() {
       if (cache[cacheKey] === hash) continue;
 
       try { new Function(content); } catch (_) { continue; }
-      const fw = detectFramework(content);
-      if (fw !== "goat") {
-        console.log(`[goatstore-sync] Skipped ${file}: detected as "${fw}" (only GoatBot files are synced).`);
-        continue;
-      }
-
       try {
         const author = content.match(/author\s*:\s*["'`](.*?)["'`]/)?.[1]
                     || content.match(/credits\s*:\s*["'`](.*?)["'`]/)?.[1]
                     || "Unknown";
         const category = content.match(/category\s*:\s*["'`](.*?)["'`]/)?.[1] || "Uncategorized";
         const stampedContent = await stampUploadCode(content);
-        const res = await storePost(`/miraistore/upload`, { rawCode: stampedContent, framework: "goat", kind, author, category });
+        const res = await storePost(`/miraistore/upload`, { rawCode: stampedContent, kind, author, category });
         if (res.data?.error) {
-          console.error(`[goatstore-sync] Upload skipped for ${file}: ${res.data.message || res.data.error}`);
+          logError(`[goatstore-sync] Upload skipped for ${file}: ${res.data.message || res.data.error}`);
+        } else if (res.data?.pending) {
+          log(`[goatstore-sync] ${file}: submitted for admin review.`);
+          cache[cacheKey] = hash;
         } else if (res.data?.updated) {
-          console.log(`[goatstore-sync] ${file}: updated existing entry (ID: ${res.data.id}) to v${res.data.version}.`);
+          log(`[goatstore-sync] ${file}: updated existing entry (ID: ${res.data.id}) to v${res.data.version}.`);
           cache[cacheKey] = hash;
           await paceRewrites(true);
         } else {
-          console.log(`[goatstore-sync] ${file}: uploaded as new entry (ID: ${res.data.id}).`);
+          log(`[goatstore-sync] ${file}: uploaded as new entry (ID: ${res.data.id}).`);
           cache[cacheKey] = hash;
         }
       } catch (err) {
-        console.error(`[goatstore-sync] Upload request fail for ${file}:`, err.response?.data?.error || err.message);
+        logError(`[goatstore-sync] Upload request fail for ${file}:`, err.response?.data?.error || err.message);
       }
 
       await new Promise(r => setTimeout(r, 500));
@@ -653,10 +466,6 @@ function autoloadCommand(filePath) {
   }
 }
 
-// GoatBot dispatches BOTH onChat and onReply for the same "in"/"in <id>"
-// message, so an install could run twice and show two progress messages.
-// This short-lived per-(thread,id) lock makes the second dispatch a no-op;
-// the TTL lets a genuine retry after a failure work again.
 const _installLocks = new Map();
 
 async function doInstall(api, threadID, senderID, id, forceKind = null) {
@@ -686,19 +495,9 @@ async function installCommand(api, threadID, senderID, id, forceKind = null) {
     return api.sendMessage(err.response?.data?.message || "❌ Failed to fetch command info.", threadID);
   }
 
-  if (cmdData.framework !== "goat")
-    return api.sendMessage(
-      `❌ This is not a GoatBot file!\n` +
-      `├‣ Category : ${cmdData.framework || "unknown"}\n` +
-      `╰────────────◊\n` +
-      `⚠️ Only goat-framework commands/events can be installed here.`,
-      threadID
-    );
-
   try { new Function(cmdData.rawCode); }
   catch (err) { return api.sendMessage(`❌ Syntax error in remote code.\n${err.message}`, threadID); }
 
-  if (premium.isPremiumCmd(cmdData.name, cmdData.author)    && !premium.canExecutePremium(senderID, cmdData.name, cmdData.author))    return api.sendMessage("*This command is premium only*", threadID);
   const displayName = cmdData.name || `gs_${id}`;
   const isEvent = forceKind === "event" ? true : forceKind === "command" ? false : cmdData.kind === "event";
 
@@ -760,6 +559,8 @@ async function doSelfUpdateSilent(api, threadID, selfUpdate) {
     fs.writeFileSync(__filename, cmdData.rawCode, "utf-8");
   } catch (_) { return false; }
 
+  _updateCheckCache = { checkedAt: Date.now(), result: { ...selfUpdate, hasUpdate: false } };
+
   try { await storePost(`/miraistore/install/${cmdData.id}`, { }); } catch (_) {}
 
   const changelog = (cmdData.description || cmdData.changelog || "No changelog provided.").trim();
@@ -780,6 +581,7 @@ async function doSelfUpdateSilent(api, threadID, selfUpdate) {
 
 async function maybeAutoUpdate(api, threadID) {
   if (_autoupdateInFlight) return;
+  if (!loadSettings().autoUpdate) return;
   const selfUpdate = await checkSelfUpdate();
   if (!selfUpdate?.hasUpdate) return;
   _autoupdateInFlight = true;
@@ -790,10 +592,257 @@ async function maybeAutoUpdate(api, threadID) {
   }
 }
 
+const SETTINGS_PATH = path.join(process.cwd(), "goatstore_settings.json");
+let _settingsCache = null;
+
+function loadSettings() {
+  const now = Date.now();
+  if (_settingsCache && now - _settingsCache.at < 1500) return _settingsCache.val;
+  let raw = {};
+  try { raw = JSON.parse(fs.readFileSync(SETTINGS_PATH, "utf8")); } catch (_) {}
+  const val = {
+    autoSync: typeof raw.autoSync === "boolean" ? raw.autoSync : module.exports.config.autoSync !== false,
+    autoUpdate: typeof raw.autoUpdate === "boolean" ? raw.autoUpdate : true,
+    frame: [1, 2, 3].includes(raw.frame) ? raw.frame : 1
+  };
+  _settingsCache = { at: now, val };
+  return val;
+}
+
+function saveSettings(val) {
+  _settingsCache = { at: Date.now(), val: { ...val } };
+  try { fs.writeFileSync(SETTINGS_PATH, JSON.stringify(val, null, 2)); } catch (_) {}
+}
+
+function skinFrame3(text) {
+  const lines = String(text).split("\n");
+  const out = [];
+  const kv = (t) => t.replace(/^(.+?) : +/, "$1: ");
+  let inBlock = false;
+  let blockId = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let m;
+
+    if (/^\s*╰‣ reply in <id> for install$/.test(line)) continue;
+
+    if ((m = line.match(/^╭─‣ (.*)$/))) {
+      inBlock = true;
+      blockId = null;
+      const c = m[1];
+      let title = c;
+      let first = null;
+      if (/ 〄$/.test(c)) {
+        title = "FILE INFO";
+        first = `Name: ${c.replace(/ 〄$/, "")}`;
+      } else if (/^.+? : /.test(c)) {
+        const key = c.match(/^(.+?) : /)[1];
+        title = /^name$/i.test(key) ? "FILE INFO" : /^\d+\./.test(key) ? "SETTINGS" : "INFO";
+        first = kv(c);
+      }
+      out.push(`╭─「 ${title} 」`, "│");
+      if (first) out.push(`│ ✧ ${first}`);
+      continue;
+    }
+
+    if (inBlock && (m = line.match(/^├‣ (.*)$/))) {
+      const idm = m[1].match(/^ID ?: *(\S+)/);
+      if (idm) blockId = idm[1];
+      out.push(`│ ✧ ${kv(m[1])}`);
+      continue;
+    }
+
+    if (inBlock && line === "╰────────────◊") {
+      inBlock = false;
+      const up = lines[i + 1] && lines[i + 1].match(/^ ✰ Upload : (.*)$/);
+      if (up) {
+        out.push("│", `│ ✰ Upload: ${up[1]}`);
+        out.push(blockId ? `╰─➤ Reply with ${blockId} to install` : "╰──────────➤");
+        i++;
+      } else {
+        out.push("╰──────────➤");
+      }
+      continue;
+    }
+
+    out.push(line.replace(/^╭‣ /, "╭─➤ "));
+  }
+  return out.join("\n");
+}
+
+function skinWith(text, frame) {
+  if (typeof text !== "string") return text;
+  if (frame === 3) return skinFrame3(text);
+  if (frame !== 2) return text;
+  return text
+    .replace(/├‣ ([^\n]*)\n╰────────────◊/g, "╰ $1")
+    .replace(/╭─‣ /g, "╭─❯ ")
+    .replace(/├‣ /g, "├ ")
+    .replace(/╰────────────◊/g, "╰")
+    .replace(/╭‣ /g, "╭ ")
+    .replace(/╰‣ /g, "╰ ");
+}
+
+function wrapApi(api) {
+  if (!api || api.__gsWrapped) return api;
+  const skin = (m) => {
+    const f = loadSettings().frame;
+    if (typeof m === "string") return skinWith(m, f);
+    if (m && typeof m.body === "string") return { ...m, body: skinWith(m.body, f) };
+    return m;
+  };
+  return new Proxy(api, {
+    get(target, prop) {
+      if (prop === "__gsWrapped") return true;
+      if (prop === "sendMessage") return (m, ...rest) => target.sendMessage(skin(m), ...rest);
+      if (prop === "editMessage") return (m, ...rest) => target.editMessage(skin(m), ...rest);
+      const v = target[prop];
+      return typeof v === "function" ? v.bind(target) : v;
+    }
+  });
+}
+
+function replayApi(api, noteID) {
+  let used = false;
+  return new Proxy(api, {
+    get(target, prop) {
+      if (prop === "sendMessage") {
+        return async (m, ...rest) => {
+          if (!used) {
+            used = true;
+            try { await target.editMessage(m, noteID); return { messageID: noteID }; } catch (_) {}
+          }
+          return target.sendMessage(m, ...rest);
+        };
+      }
+      const v = target[prop];
+      return typeof v === "function" ? v.bind(target) : v;
+    }
+  });
+}
+
+async function updateAndReplay({ api, event, args, threadData }) {
+  const selfUpdate = await checkSelfUpdate();
+  if (!selfUpdate?.hasUpdate) return false;
+  _autoupdateInFlight = true;
+  let noteID = null;
+  let fresh = null;
+  try {
+    const changelog = String(selfUpdate.description || "").trim();
+    const sent = await api.sendMessage(
+      `♻️ Auto-Updating GoatStore...\n` +
+      `╭─‣ v${selfUpdate.currentVersion} ➜ v${selfUpdate.latestVersion}\n` +
+      `├‣ ID : ${selfUpdate.latestId}\n` +
+      `╰────────────◊\n` +
+      (changelog ? `📝 Changelog:\n${changelog}\n\n` : "") +
+      `⏳ Please wait...`,
+      event.threadID
+    );
+    noteID = sent?.messageID || null;
+
+    const ok = await doSelfUpdateSilent(null, null, selfUpdate);
+    if (!ok) {
+      if (noteID) api.unsendMessage(noteID).catch(() => {});
+      return false;
+    }
+    await sleep(1200);
+
+    fresh = global.GoatBot?.commands?.get("goatstore");
+    if (!fresh || fresh === module.exports || typeof fresh.onStart !== "function") {
+      if (noteID) api.unsendMessage(noteID).catch(() => {});
+      return false;
+    }
+  } catch (_) {
+    if (noteID) api.unsendMessage(noteID).catch(() => {});
+    return false;
+  } finally {
+    _autoupdateInFlight = false;
+  }
+
+  try {
+    const target = noteID ? replayApi(api, noteID) : api;
+    await fresh.onStart({ api: target, event, args, threadData, __gsSkipUpdate: true });
+  } catch (_) {}
+  return true;
+}
+
+const FRAME_IDS = [1, 2, 3];
+
+function settingsView(s) {
+  const sample = `╭─‣ Command Name 〄\n├‣ ID : 12\n├‣ Author : rX\n╰────────────◊\n ✰ Upload : Wed Sep 09 2026`;
+  const top = skinWith(
+    `⚙️ GoatStore Settings\n\n` +
+    `╭─‣ 1. Auto Sync : ${s.autoSync ? "ON ✅" : "OFF ❌"}\n` +
+    `├‣ 2. Auto Update : ${s.autoUpdate ? "ON ✅" : "OFF ❌"}\n` +
+    `╰────────────◊\n\n` +
+    `🖼️ Frames`,
+    s.frame
+  );
+  const frames = FRAME_IDS.map((f, i) =>
+    `${i + 3}. Frame ${f}${s.frame === f ? " ✅ (current)" : ""}\n${skinWith(sample, f)}`
+  ).join("\n\n");
+  return `${top}\n\n${frames}\n\n💬 Reply 1-${FRAME_IDS.length + 2} to change`;
+}
+
+async function handleSettingsReply(rawApi, event, Reply) {
+  const { threadID, body, senderID } = event;
+  if (senderID !== Reply.senderID) return;
+  const t = String(body || "").trim();
+  const s = { ...loadSettings() };
+
+  if (t === "1") s.autoSync = !s.autoSync;
+  else if (t === "2") s.autoUpdate = !s.autoUpdate;
+  else if (/^\d+$/.test(t) && FRAME_IDS[Number(t) - 3]) s.frame = FRAME_IDS[Number(t) - 3];
+  else return;
+  saveSettings(s);
+
+  const text = settingsView(s);
+  let id = Reply.messageID;
+  try { await rawApi.editMessage(text, id); }
+  catch (_) {
+    try { const sent = await rawApi.sendMessage(text, threadID); id = sent.messageID; }
+    catch (__) { return; }
+  }
+  global.GoatBot.onReply.set(id, { ...Reply, messageID: id });
+}
+
 function typeBadge(cmd) {
   if (cmd.framework === "goat")  return cmd.kind === "event" ? "🐐 G-Event" : "🐐 G-Bot";
   if (cmd.framework === "mirai") return cmd.kind === "event" ? "🌌 Mirai-E" : "🌌 Mirai";
+  if (cmd.framework === "discord")  return cmd.kind === "event" ? "💬 D-Event" : "💬 Discord";
+  if (cmd.framework === "telegram") return cmd.kind === "event" ? "✈️ TG-Event" : "✈️ Telegram";
   return "📦 Other";
+}
+
+const BUCKET_ALIASES = {
+  goatcmd: "goat-command", goatcommand: "goat-command",
+  goatevent: "goat-event",
+  miraicmd: "mirai-command", miraicommand: "mirai-command",
+  miraievent: "mirai-event",
+  discordcmd: "discord-command", discordcommand: "discord-command",
+  discorde: "discord-event", discordevent: "discord-event",
+  tgcmd: "telegram-command", telegramcmd: "telegram-command",
+  tgevent: "telegram-event", telegramevent: "telegram-event",
+  other: "other", unsorted: "unsorted"
+};
+
+const BUCKET_LABELS = {
+  "goat-command": "GoatBot Commands",
+  "goat-event": "GoatBot Events",
+  "mirai-command": "Mirai Commands",
+  "mirai-event": "Mirai Events",
+  "discord-command": "Discord Commands",
+  "discord-event": "Discord Events",
+  "telegram-command": "Telegram Commands",
+  "telegram-event": "Telegram Events",
+  other: "Other / Scripts",
+  unsorted: "Unclassified"
+};
+
+function withReplyFooter(msg, total) {
+  if (total === 1) return msg.replace(/\n+$/, "\n") + `  ╰‣ reply in <id> for install`;
+  return msg + `╰‣ reply in <id> for install`;
 }
 
 function authorLine(cmd) {
@@ -802,8 +851,7 @@ function authorLine(cmd) {
 }
 
 function resultBlock(cmd) {
-  const isP = premium.isPremiumCmd(cmd.name, cmd.author);
-  const nameLine =isP ? `\u262F ${cmd.name}` : cmd.name;
+  const nameLine = cmd.name;
   return (
     `╭─‣ ${nameLine} 〄\n` +
     `├‣ ID : ${cmd.id}\n` +
@@ -817,8 +865,7 @@ function resultBlock(cmd) {
 }
 
 function listBlock(cmd) {
-  const isP = premium.isPremiumCmd(cmd.name, cmd.author);
-  const nameLine =isP ? `\u262F ${cmd.name}` : cmd.name;
+  const nameLine = cmd.name;
   return (
     `╭─‣ ${nameLine} 〄\n` +
     `├‣ ID : ${cmd.id}\n` +
@@ -833,17 +880,17 @@ function listBlock(cmd) {
 async function sendListPage(api, threadID, senderID, kind, page, limit = 10, prefix = "!") {
   const offset = (page - 1) * limit;
   try {
-    const res = await storeGet(`/miraistore/list?limit=${limit}&offset=${offset}&framework=goat&kind=${kind}&clientFp=${encodeURIComponent(senderID || "")}`);
+    const res = await storeGet(`/miraistore/list?limit=${limit}&offset=${offset}&kind=${kind}&clientFp=${encodeURIComponent(senderID || "")}`);
     const data = res.data;
     if (!Array.isArray(data.commands) || !data.commands.length)
       return api.sendMessage("❌ No results found for this page.", threadID);
 
     const totalPages = Math.ceil(data.total / limit);
-    const label = kind === "event" ? "GoatBot Events" : "GoatBot Commands";
+    const label = kind === "event" ? "Events" : "Commands";
     let msg = `📂 ${label} — Page ${page}/${totalPages} (${data.total} total)\n\n`;
-        data.commands.forEach(cmd => { if (premium.isFiltered(cmd.name, cmd.author, senderID)) return; msg += listBlock(cmd); });
+        data.commands.forEach(cmd => { msg += listBlock(cmd); });
     if (totalPages > 1) msg += `⏤͟͟͞͞  Page ${page}/${totalPages}\n╭‣ React or reply p ${page + 1 <= totalPages ? page + 1 : page} for nxt pg\n`;
-    msg += `╰‣ reply in <id> for install`;
+    msg = withReplyFooter(msg, data.total);
 
     const finalMsg = msg.trim();
     const sent = await api.sendMessage(finalMsg, threadID);
@@ -856,8 +903,10 @@ async function sendListPage(api, threadID, senderID, kind, page, limit = 10, pre
 }
 
 function searchTitle(query, filterOpts) {
+  if (filterOpts.alias) return `🔎 Alias: "${query}"`;
   if (filterOpts.author) return `👤 Author: ${filterOpts.author}`;
   if (filterOpts.category && !query) return `📂 Category: ${filterOpts.category}`;
+  if (filterOpts.bucket && !query) return `📂 ${BUCKET_LABELS[filterOpts.bucket] || filterOpts.bucket}`;
   if (filterOpts.framework && !query) return `📂 Category: ${filterOpts.framework}`;
   if (filterOpts.kind === "event" && !query) return `📂 Events`;
   return `🔍 Search: "${query}"`;
@@ -869,6 +918,8 @@ async function sendSearchPage(api, threadID, senderID, query, page, limit = 5, p
     let qs = `/miraistore/search?limit=${limit}&offset=${offset}`;
     if (filterOpts.author) qs += `&author=${encodeURIComponent(filterOpts.author)}`;
     else qs += `&q=${encodeURIComponent(query || "")}`;
+    if (filterOpts.alias) qs += `&alias=1`;
+    if (filterOpts.bucket) qs += `&bucket=${filterOpts.bucket}`;
     if (filterOpts.framework) qs += `&framework=${filterOpts.framework}`;
     if (filterOpts.kind) qs += `&kind=${filterOpts.kind}`;
     if (filterOpts.category) qs += `&category=${encodeURIComponent(filterOpts.category)}`;
@@ -884,16 +935,18 @@ async function sendSearchPage(api, threadID, senderID, query, page, limit = 5, p
     const title = searchTitle(query, filterOpts);
 
     let msg = `${title} (${total} found)\n\n`;
-    data.commands.forEach(cmd => { if (premium.isFiltered(cmd.name, cmd.author, senderID)) return; msg += resultBlock(cmd); });
+    data.commands.forEach(cmd => { msg += resultBlock(cmd); });
     if (totalPages > 1) msg += `⏤͟͟͞͞  Page ${page}/${totalPages}\n╭‣ React or reply p ${page + 1 <= totalPages ? page + 1 : page} for nxt pg\n`;
-    msg += `╰‣ reply in <id> for install`;
+    msg = withReplyFooter(msg, total);
 
     const finalMsg = msg.trim();
     const sent = await api.sendMessage(finalMsg, threadID);
     const h = {
       commandName: "goatstore", messageID: sent.messageID, query,
       authorQuery: filterOpts.author || null, framework: filterOpts.framework || null,
+      bucket: filterOpts.bucket || null,
       kind: filterOpts.kind || null, category: filterOpts.category || null,
+      alias: filterOpts.alias || false,
       page, totalPages, limit, mode: "search", senderID, editCount: 0
     };
     global.GoatBot.onReply.set(sent.messageID, h);
@@ -905,16 +958,16 @@ async function sendSearchPage(api, threadID, senderID, query, page, limit = 5, p
 
 async function renderListPageInto(messageID, kind, page, limit, senderID = null) {
   const offset = (page - 1) * limit;
-  const res = await storeGet(`/miraistore/list?limit=${limit}&offset=${offset}&framework=goat&kind=${kind}&clientFp=${encodeURIComponent(senderID || "")}`);
+  const res = await storeGet(`/miraistore/list?limit=${limit}&offset=${offset}&kind=${kind}&clientFp=${encodeURIComponent(senderID || "")}`);
   const data = res.data;
   if (!Array.isArray(data.commands) || !data.commands.length) return null;
 
   const totalPages = Math.ceil(data.total / limit);
-  const label = kind === "event" ? "GoatBot Events" : "GoatBot Commands";
+  const label = kind === "event" ? "Events" : "Commands";
   let msg = `📂 ${label} — Page ${page}/${totalPages} (${data.total} total)\n\n`;
-  data.commands.forEach(cmd => { if (premium.isFiltered(cmd.name, cmd.author, senderID)) return; msg += listBlock(cmd); });
+  data.commands.forEach(cmd => { msg += listBlock(cmd); });
   if (totalPages > 1) msg += `⏤͟͟͞͞  Page ${page}/${totalPages}\n╭‣ React or reply p ${page + 1 <= totalPages ? page + 1 : page} for nxt pg\n`;
-  msg += `╰‣ reply in <id> for install`;
+  msg = withReplyFooter(msg, data.total);
   return { text: msg.trim(), totalPages };
 }
 
@@ -923,6 +976,8 @@ async function renderSearchPageInto(query, page, limit, filterOpts = {}, senderI
   let qs = `/miraistore/search?limit=${limit}&offset=${offset}`;
   if (filterOpts.author) qs += `&author=${encodeURIComponent(filterOpts.author)}`;
   else qs += `&q=${encodeURIComponent(query || "")}`;
+  if (filterOpts.alias) qs += `&alias=1`;
+  if (filterOpts.bucket) qs += `&bucket=${filterOpts.bucket}`;
   if (filterOpts.framework) qs += `&framework=${filterOpts.framework}`;
   if (filterOpts.kind) qs += `&kind=${filterOpts.kind}`;
   if (filterOpts.category) qs += `&category=${encodeURIComponent(filterOpts.category)}`;
@@ -937,9 +992,9 @@ async function renderSearchPageInto(query, page, limit, filterOpts = {}, senderI
   const title = searchTitle(query, filterOpts);
 
   let msg = `${title} (${total} found)\n\n`;
-  data.commands.forEach(cmd => { if (premium.isFiltered(cmd.name, cmd.author, senderID)) return; msg += resultBlock(cmd); });
+  data.commands.forEach(cmd => { msg += resultBlock(cmd); });
   if (totalPages > 1) msg += `⏤͟͟͞͞  Page ${page}/${totalPages}\n╭‣ React or reply p ${page + 1 <= totalPages ? page + 1 : page} for nxt pg\n`;
-  msg += `╰‣ reply in <id> for install`;
+  msg = withReplyFooter(msg, total);
   return { text: msg.trim(), totalPages };
 }
 
@@ -952,21 +1007,12 @@ async function uploadFile(api, threadID, filePath, kind, senderID = null) {
   catch (err) { return api.sendMessage(`❌ Syntax Error:\n${err.message}`, threadID); }
 
   const displayName = data.match(/name\s*:\s*["'`](.*?)["'`]/)?.[1] || path.basename(filePath);
-  const detected = detectFramework(data);
-  if (detected !== "goat")
-    return api.sendMessage(
-      `❌ Only GoatBot files can be uploaded here.\n` +
-      `├‣ Detected : "${detected}" (this looks like a ${detected === "mirai" ? "Mirai" : "plain script"} file)\n` +
-      `╰────────────◊`,
-      threadID
-    );
-
   let pid;
   try { pid = await animateUpload(api, threadID, displayName); } catch (_) {}
 
   try {
     const stampedData = await stampUploadCode(data);
-    const body = { rawCode: stampedData, framework: "goat", kind };
+    const body = { rawCode: stampedData, kind };
     if (senderID) { body.uploaderID = senderID; body.clientFp = senderID; }
     const res = await storePost(`/miraistore/upload`, body);
 
@@ -993,6 +1039,19 @@ async function uploadFile(api, threadID, filePath, kind, senderID = null) {
         `💡 ${res.data.message || "MiraiStore backend register korte parenai. Backend/API side check koro."}`,
         threadID
       );
+    }
+
+    if (res.data?.pending) {
+      const pmsg =
+        `⏳ Submitted For Review!\n` +
+        `╭─‣ Name : ${displayName}\n` +
+        `├‣ Version : ${res.data.version || "N/A"}\n` +
+        `├‣ Status : Pending admin approval\n` +
+        `╰────────────◊\n` +
+        `💡 ${res.data.message || "It will appear in the store once an admin approves it."}`;
+      if (pid) { try { await api.editMessage(pmsg, pid); } catch (_) { api.sendMessage(pmsg, threadID); } }
+      else api.sendMessage(pmsg, threadID);
+      return;
     }
 
     const author  = data.match(/author\s*:\s*["'`](.*?)["'`]/)?.[1]
@@ -1036,40 +1095,38 @@ async function uploadFile(api, threadID, filePath, kind, senderID = null) {
   }
 }
 
-
 Object.assign(module.exports, {
   onLoad: function ({ api } = {}) {
-    setTimeout(() => {
-      premium.refresh(true).catch(() => {});
-      setInterval(() => { premium.refresh(true).catch(() => {}); }, 1000 * 60 * 5);
-    }, 5000);
-    // Report the bot's own profile picture as the developer avatar, then
-    // refresh it daily so a changed bot avatar propagates to the website.
+    const jitter = (base, spread) => base + Math.floor(Math.random() * spread);
     const apiRef = api || global.GoatBot?.fcaApi;
     if (apiRef) {
-      setTimeout(() => { reportBotAvatar(apiRef).catch(() => {}); }, 4000);
+      setTimeout(() => { reportBotAvatar(apiRef).catch(() => {}); }, jitter(4000, 6000));
       setInterval(() => { reportBotAvatar(apiRef).catch(() => {}); }, 1000 * 60 * 60 * 24);
     }
     setTimeout(() => {
       maybeAutoUpdate(null, null).catch(() => {});
       setInterval(() => { maybeAutoUpdate(null, null).catch(() => {}); }, UPDATE_CHECK_INTERVAL);
-    }, 6000);
-    if (module.exports.config.autoSync) {
-      const ONE_DAY = 1000 * 60 * 60 * 24;
-      setTimeout(() => {
-        runAutoSync().catch(() => {});
-        setInterval(() => { runAutoSync().catch(() => {}); }, ONE_DAY);
-      }, 8000);
-    }
+    }, jitter(6000, 10000));
+    const ONE_DAY = 1000 * 60 * 60 * 24;
+    const scheduledSync = () => { if (loadSettings().autoSync) runAutoSync().catch(() => {}); };
+    setTimeout(() => {
+      scheduledSync();
+      setInterval(scheduledSync, ONE_DAY);
+    }, jitter(9000, 30000));
   },
 
-  onReply: async function ({ api, event, Reply }) {
+  onReply: async function ({ api: rawApi, event, Reply }) {
+    const api = wrapApi(rawApi);
     const { threadID, body, senderID } = event;
+
+    if (Reply?.mode === "settings") return handleSettingsReply(rawApi, event, Reply);
 
     const inIdMatch = body.match(/^in\s+(\d+)$/i);
     const inBareMatch = /^in$/i.test(body.trim());
     if (inIdMatch) return doInstall(api, threadID, senderID, inIdMatch[1], null);
     if (inBareMatch && Reply?.singleId) return doInstall(api, threadID, senderID, Reply.singleId, null);
+    if ((Reply?.mode === "search" || Reply?.mode === "list") && /^\d+$/.test(body.trim()))
+      return doInstall(api, threadID, senderID, body.trim(), null);
 
     const delMatch = body.match(/^(?:rmv|delete|remove)\s+(\S+)(?:\s+(\S+))?/i);
     if (delMatch) {
@@ -1082,9 +1139,9 @@ Object.assign(module.exports, {
       } catch (_) { return api.sendMessage("❌ Delete API error.", threadID); }
     }
 
-    const { mode, query, listType, authorQuery, framework, kind, category, page, totalPages, limit, senderID: origSender } = Reply;
+    const { mode, query, listType, authorQuery, framework, bucket, kind, category, alias, page, totalPages, limit, senderID: origSender } = Reply;
     if (senderID !== origSender) return;
-    const match = body.match(/^page (\d+)$/i);
+    const match = body.match(/^(?:page|p)\s*(\d+)$/i);
     if (!match) return;
     const newPage = parseInt(match[1]);
     if (newPage < 1 || newPage > totalPages)
@@ -1092,10 +1149,11 @@ Object.assign(module.exports, {
     api.unsendMessage(Reply.messageID).catch(() => {});
     const prefix = getPrefix(event.threadData);
     if (mode === "list") await sendListPage(api, threadID, senderID, listType, newPage, limit, prefix);
-    else await sendSearchPage(api, threadID, senderID, query, newPage, limit, prefix, { author: authorQuery, framework, kind, category });
+    else await sendSearchPage(api, threadID, senderID, query, newPage, limit, prefix, { author: authorQuery, framework, bucket, kind, category, alias });
   },
 
-  onChat: async function ({ api, event }) {
+  onChat: async function ({ api: rawApi, event }) {
+    const api = wrapApi(rawApi);
     const { threadID, senderID, body, messageReply } = event;
     if (!body || !messageReply) return;
     const text = body.trim();
@@ -1113,10 +1171,6 @@ Object.assign(module.exports, {
 
     if (inMatch) return doInstall(api, threadID, senderID, inMatch[1], null);
 
-    // Bare "in" — install the single result this message represents. onReply
-    // stores the pending id on the bot's own message; onChat is dispatched
-    // for the same reply, so both paths resolve the id the same way (and the
-    // install lock collapses the duplicate).
     if (inBareMatch) {
       const pending = global.GoatBot.onReply.get(messageReply.messageID);
       if (pending?.singleId) return doInstall(api, threadID, senderID, pending.singleId, null);
@@ -1132,10 +1186,11 @@ Object.assign(module.exports, {
     } catch (_) { return api.sendMessage("❌ Delete API error.", threadID); }
   },
 
-  onReaction: async function ({ api, event, Reaction }) {
+  onReaction: async function ({ api: rawApi, event, Reaction }) {
+    const api = wrapApi(rawApi);
     const { threadID, userID } = event;
 
-    const { mode, query, listType, authorQuery, framework, kind, category, page, totalPages, limit, senderID, messageID, editCount = 0 } = Reaction;
+    const { mode, query, listType, authorQuery, framework, bucket, kind, category, alias, page, totalPages, limit, senderID, messageID, editCount = 0 } = Reaction;
     if (userID !== senderID) return;
     if (page >= totalPages) return api.sendMessage("✅ Already on the last page.", threadID);
 
@@ -1144,18 +1199,18 @@ Object.assign(module.exports, {
     try {
       const rendered = mode === "list"
         ? await renderListPageInto(messageID, listType, nextPage, limit, senderID)
-        : await renderSearchPageInto(query, nextPage, limit, { author: authorQuery, framework, kind, category }, senderID);
+        : await renderSearchPageInto(query, nextPage, limit, { author: authorQuery, framework, bucket, kind, category, alias }, senderID);
 
       if (!rendered) return api.sendMessage("❌ No results found for this page.", threadID);
 
       if (editCount >= MAX_EDITS_PER_MESSAGE) {
         const sent = await api.sendMessage(rendered.text, threadID);
-        const h = { commandName: "goatstore", messageID: sent.messageID, listType, query, authorQuery, framework, kind, category, page: nextPage, totalPages: rendered.totalPages, limit, mode, senderID, editCount: 0 };
+        const h = { commandName: "goatstore", messageID: sent.messageID, listType, query, authorQuery, framework, bucket, kind, category, alias, page: nextPage, totalPages: rendered.totalPages, limit, mode, senderID, editCount: 0 };
         global.GoatBot.onReply.set(sent.messageID, h);
         global.GoatBot.onReaction.set(sent.messageID, h);
       } else {
         await api.editMessage(rendered.text, messageID);
-        const h = { commandName: "goatstore", messageID, listType, query, authorQuery, framework, kind, category, page: nextPage, totalPages: rendered.totalPages, limit, mode, senderID, editCount: editCount + 1 };
+        const h = { commandName: "goatstore", messageID, listType, query, authorQuery, framework, bucket, kind, category, alias, page: nextPage, totalPages: rendered.totalPages, limit, mode, senderID, editCount: editCount + 1 };
         global.GoatBot.onReply.set(messageID, h);
         global.GoatBot.onReaction.set(messageID, h);
       }
@@ -1163,11 +1218,12 @@ Object.assign(module.exports, {
       api.unsendMessage(messageID).catch(() => {});
       const prefix = getPrefix(event.threadData);
       if (mode === "list") await sendListPage(api, threadID, senderID, listType, nextPage, limit, prefix);
-      else await sendSearchPage(api, threadID, senderID, query, nextPage, limit, prefix, { author: authorQuery, framework, kind, category });
+      else await sendSearchPage(api, threadID, senderID, query, nextPage, limit, prefix, { author: authorQuery, framework, bucket, kind, category, alias });
     }
   },
 
-  onStart: async function ({ api, event, args, threadData }) {
+  onStart: async function ({ api: rawApi, event, args, threadData, __gsSkipUpdate }) {
+    const api = wrapApi(rawApi);
     const { threadID, senderID } = event;
 
     const guard = await checkAbuseGuard(senderID);
@@ -1182,137 +1238,25 @@ Object.assign(module.exports, {
     const sub = args[0]?.toLowerCase() || null;
     const prefix = getPrefix(threadData || event?.threadData);
 
-
-
-    if (sub === "pr" || sub === "premium") {
-      if (!premium.isAdmin(senderID)) return api.sendMessage("*store admin only cmd*", threadID);
-
-      const pSub = args[1]?.toLowerCase() || null;
-      const resolveUid = () => {
-        if (args[2]) return args[2];
-        if (event.messageReply?.senderID) return event.messageReply.senderID;
-
-
-
-        return null;
-      };
-
-      if (pSub === "add") {
-        const uid = resolveUid();
-        if (!uid) return api.sendMessage(`❌ Usage: ${prefix}gs pr add <uid> (or reply to a message)`, threadID);
-        const r = await premium.addPremiumUser(uid, senderID);
-        return api.sendMessage(r.ok ? `✅ Premium user added: ${uid}` : `❌ ${r.error}`, threadID);
-      }
-
-      if (pSub === "remove" || pSub === "rm") {
-        const uid = resolveUid();
-        if (!uid) return api.sendMessage(`❌ Usage: ${prefix}gs pr remove <uid> (or reply to a message)`, threadID);
-        const r = await premium.removePremiumUser(uid, senderID);
-        return api.sendMessage(r.ok ? `✅ Premium user removed: ${uid}` : `❌ ${r.error}`, threadID);
-      }
-
-      if (pSub === "upload") {
-        const cmdName = args.slice(2).join(" ");
-        if (!cmdName) return api.sendMessage(`❌ Usage: ${prefix}gs pr upload <cmdname>`, threadID);
-        const r = await premium.addPremiumCmd(cmdName, senderID);
-        return api.sendMessage(r.ok ? `✅ "${cmdName}" is now a premium command` : `❌ ${r.error}`, threadID);
-      }
-
-      if (pSub === "delete" || pSub === "del") {
-        const cmdName = args.slice(2).join(" ");
-        if (!cmdName) return api.sendMessage(`❌ Usage: ${prefix}gs pr delete <cmdname>`, threadID);
-        const r = await premium.removePremiumCmd(cmdName, senderID);
-        return api.sendMessage(r.ok ? `✅ Premium status removed from "${cmdName}"` : `❌ ${r.error}`, threadID);
-      }
-
-      if (pSub === "author") {
-        const aSub = args[2]?.toLowerCase() || null;
-        const authorName = args.slice(3).join(" ");
-        if (aSub === "add") {
-          if (!authorName) return api.sendMessage(`❌ Usage: ${prefix}gs pr author add <authorname>`, threadID);
-          const r = await premium.addPremiumAuthor(authorName, senderID);
-          return api.sendMessage(r.ok ? `✅ All commands by "${authorName}" are now premium` : `❌ ${r.error}`, threadID);
-        }
-        if (aSub === "remove" || aSub === "rm") {
-          if (!authorName) return api.sendMessage(`❌ Usage: ${prefix}gs pr author remove <authorname>`, threadID);
-          const r = await premium.removePremiumAuthor(authorName, senderID);
-          return api.sendMessage(r.ok ? `✅ Premium status removed from author "${authorName}"` : `❌ ${r.error}`, threadID);
-        }
-        return api.sendMessage(`❌ Usage: ${prefix}gs pr author add|remove <authorname>`, threadID);
-      }
-
-      if (pSub === "list" || pSub === "ls") {
-        const s = premium.listPremium();
-        const fmt = a => a.length ? a.map(x => `• ${x}`).join("\n") : "—";
-        return api.sendMessage(
-          `👑 Store Admin: ${s.adminUid}\n` +
-          `━━━━━━━━━━━━━━━━━━\n` +
-          `👤 Premium Users:\n${fmt(s.premiumUsers)}\n` +
-          `━━━━━━━━━━━━━━━━━━\n` +
-          `☯ Premium Commands:\n${fmt(s.premiumCommands)}\n` +
-          `━━━━━━━━━━━━━━━━━━\n` +
-          `⛨ Premium Authors:\n${fmt(s.premiumAuthors)}`,
-          threadID
-        );
-      }
-
-      return api.sendMessage(
-        `📜 Premium Manager\n` +
-        `• ${prefix}gs pr add <uid>\n` +
-        `• ${prefix}gs pr remove <uid>\n` +
-        `• ${prefix}gs pr upload <cmdname>\n` +
-        `• ${prefix}gs pr delete <cmdname>\n` +
-        `• ${prefix}gs pr author add|remove <authorname>\n` +
-        `• ${prefix}gs pr list — show premium state\n` +
-        `• ${prefix}gs transfer <cmdname>`,
-        threadID
-      );
+    if (!__gsSkipUpdate && !_autoupdateInFlight && loadSettings().autoUpdate) {
+      const handled = await updateAndReplay({ api, event, args, threadData });
+      if (handled) return;
     }
 
-    if (sub === "transfer") {
-      if (!premium.isAdmin(senderID)) return api.sendMessage("*store admin only cmd*", threadID);
-
-      const cmdName = args.slice(1).join(" ").trim();
-      if (!cmdName) return api.sendMessage(`❌ Usage: ${prefix}gs transfer <cmdname>`, threadID);
-
-      let matched = null;
-      try {
-        const res = await storeGet(`/miraistore/search?q=${encodeURIComponent(cmdName)}&kind=command&clientFp=${encodeURIComponent(senderID || "")}`);
-        const list = res.data?.commands || [];
-        const norm = s => String(s == null ? "" : s).trim().toLowerCase();
-        matched = list.find(c => norm(c.name) === norm(cmdName)) || null;
-      } catch (_) {
-      }
-
-      if (!matched) {
-        return api.sendMessage(
-          `⚠️ No public store command named "${cmdName}" found (exact match). ` +
-          `Marking it premium anyway — double-check the spelling.`,
-          threadID
-        );
-      }
-      if (premium.isPremiumCmd(matched.name, matched.author)) {
-        return api.sendMessage(`❌ "${matched.name}" is already premium.`, threadID);
-      }
-
-      const r = await premium.addPremiumCmd(matched.name, senderID);
-      return api.sendMessage(
-        r.ok
-          ? `✅ "${matched.name}" (by ${matched.author}) moved from public store to premium.`
-          : `❌ ${r.error}`,
-        threadID
-      );
+    if (sub === "-s" || sub === "--settings" || sub === "setting" || sub === "settings") {
+      const sent = await rawApi.sendMessage(settingsView(loadSettings()), threadID);
+      global.GoatBot.onReply.set(sent.messageID, {
+        commandName: "goatstore", messageID: sent.messageID, mode: "settings", view: "main", senderID
+      });
+      return;
     }
-
-
-    maybeAutoUpdate(api, threadID).catch(() => {});
 
     if (!sub) {
       const updates = await getTodayUpdates(senderID);
 
       if (updates.length && !userSeenNoti.get(senderID)) {
         let n = `🔔 [ NOTIFICATION ]\nToday ${updates.length} GoatBot update(s)!\n━━━━━━━━━━━━━━━━━━\n`;
-        updates.forEach(f => { if (premium.isFiltered(f.name, f.author, senderID)) return; n += ` ‣ ${f.name} (ID: ${f.id})\n`; });
+        updates.forEach(f => { n += ` ‣ ${f.name} (ID: ${f.id})\n`; });
         n += `\n(Type "${prefix}gs n" for details or "${prefix}gs" again for menu)`;
         userSeenNoti.set(senderID, true);
         return api.sendMessage(n, threadID);
@@ -1321,10 +1265,11 @@ Object.assign(module.exports, {
       const menuMsg =
         `📦 GoatStore\n\nUsage:\n` +
         `• ${prefix}gs <id | file name> \n` +
+        `• ${prefix}gs -al <alias> \n` +
         `• ${prefix}gs install <id> \n` +
         `• ${prefix}gs upload <fileName> \n` +
         `• ${prefix}gs trend — Trending\n` +
-        `• ${prefix}gs sync — Sync your files`;
+        `• ${prefix}gs -s — Settings`;
       await api.sendMessage(menuMsg, threadID);
       return;
     }
@@ -1332,10 +1277,9 @@ Object.assign(module.exports, {
     if (sub === "n" || sub === "notification") {
       const updates = await getTodayUpdates(senderID);
       if (!updates.length)
-        return api.sendMessage("📅 No GoatBot updates today.", threadID);
+        return api.sendMessage("📅 No updates today.", threadID);
       let msg = `📂 Today's GoatBot Updates\n━━━━━━━━━━━━━━━━━━\n`;
       updates.forEach(cmd => {
-        if (premium.isFiltered(cmd.name, cmd.author, senderID)) return;
         msg += `╭─‣ ${cmd.name}\n├‣ ID: ${cmd.id}\n├‣ Type: ${typeBadge(cmd)}\n├‣ Author: ${cmd.author}\n╰────────────◊\n\n`;  });
       await api.sendMessage(msg.trim(), threadID);
       return;
@@ -1358,11 +1302,16 @@ Object.assign(module.exports, {
       const countJs = d => { try { return fs.readdirSync(d).filter(f => f.endsWith(".js")).length; } catch { return null; } };
       const cc = countJs(cmdsDir), ec = countJs(eventsDir);
       const msg =
-        `📁 Auto-detected Locations\n` +
-        `╭─‣ Commands : ${relDir(cmdsDir)}${cc !== null ? ` (${cc} .js files)` : " — not found"}\n` +
-        `├‣ Events    : ${relDir(eventsDir)}${ec !== null ? ` (${ec} .js files)` : " — not found"}\n` +
+        `📁 Detected Locations\n\n` +
+        `╭─‣ 📂 Commands\n` +
+        `├‣ Path : ${relDir(cmdsDir)}\n` +
+        `├‣ Files : ${cc !== null ? `${cc} .js` : "❌ not found"}\n` +
         `╰────────────◊\n` +
-        `♻️ Auto-detect re-ran • AutoSync: ${module.exports.config.autoSync ? "ON ✅" : "OFF ❌"}`;
+        `╭─‣ 📂 Events\n` +
+        `├‣ Path : ${relDir(eventsDir)}\n` +
+        `├‣ Files : ${ec !== null ? `${ec} .js` : "❌ not found"}\n` +
+        `╰────────────◊\n` +
+        `♻️ Re-scanned • AutoSync: ${loadSettings().autoSync ? "ON ✅" : "OFF ❌"}`;
       return api.sendMessage(msg, threadID);
     }
 
@@ -1391,12 +1340,11 @@ Object.assign(module.exports, {
 
       if (!action) {
         try {
-          const res = await storeGet(`/miraistore/list?limit=20&framework=goat&kind=event&clientFp=${encodeURIComponent(senderID || "")}`);
+          const res = await storeGet(`/miraistore/list?limit=20&kind=event&clientFp=${encodeURIComponent(senderID || "")}`);
           const events = res.data.commands || [];
-          if (!events.length) return api.sendMessage("❌ No GoatBot events found in store.", threadID);
-          let msg = `📂 GoatBot Store Events (${res.data.total})\n\n`;
+          if (!events.length) return api.sendMessage("❌ No events found in store.", threadID);
+          let msg = `📂 Store Events (${res.data.total})\n\n`;
           events.forEach(cmd => {
-            if (premium.isFiltered(cmd.name, cmd.author, senderID)) return;
             msg += `╭─‣ ${cmd.name}\n├‣ ID : ${cmd.id}\n├‣ Author : ${authorLine(cmd)}\n╰────────────◊\n\n`;
           });
           msg += `💡 Use: ${prefix}gs -e install <id>`;
@@ -1406,12 +1354,11 @@ Object.assign(module.exports, {
       }
 
       try {
-        const res = await storeGet(`/miraistore/search?q=${encodeURIComponent(action)}&limit=5&framework=goat&kind=event&clientFp=${encodeURIComponent(senderID || "")}`);
+        const res = await storeGet(`/miraistore/search?q=${encodeURIComponent(action)}&limit=5&kind=event&clientFp=${encodeURIComponent(senderID || "")}`);
         const events = res.data.commands || [];
-        if (!events.length) return api.sendMessage(`❌ No GoatBot event found: "${action}"`, threadID);
-        let msg = `📂 GoatBot Events matching "${action}"\n\n`;
+        if (!events.length) return api.sendMessage(`❌ No event found: "${action}"`, threadID);
+        let msg = `📂 Events matching "${action}"\n\n`;
         events.forEach(cmd => {
-          if (premium.isFiltered(cmd.name, cmd.author, senderID)) return;
           msg += `╭─‣ ${cmd.name}\n├‣ ID : ${cmd.id}\n├‣ Author : ${authorLine(cmd)}\n╰────────────◊\n\n`;
         });
         msg += `💡 Use: ${prefix}gs -e install <id>`;
@@ -1443,7 +1390,6 @@ Object.assign(module.exports, {
         if (!list.length) return api.sendMessage("❌ No trending files.", threadID);
         let msg = `🔥 Top Trending 🔥\n\n`;
         list.forEach((cmd, i) => {
-          if (premium.isFiltered(cmd.name, cmd.author, senderID)) return;
           msg +=
             `╭─‣ ${cmd.name}${i === 0 ? " 🏆" : ""}\n` +
             `├‣ Type : ${typeBadge(cmd)}\n` +
@@ -1485,13 +1431,25 @@ Object.assign(module.exports, {
       return sendSearchPage(api, threadID, senderID, "", 1, 5, prefix, { author: authorName });
     }
 
+    if (sub === "-al" || sub === "--alias" || sub === "alias") {
+      const aliasName = args.slice(1).join(" ");
+      if (!aliasName) return api.sendMessage(`❌ Usage: ${prefix}gs -al <alias>`, threadID);
+      return sendSearchPage(api, threadID, senderID, aliasName, 1, 5, prefix, { alias: true, kind: "command" });
+    }
+
     if (sub === "-c" || sub === "--cat" || sub === "--category" || sub === "cat" || sub === "category") {
       const catName = args[1];
       if (!catName)
-        return api.sendMessage(`❌ Usage: ${prefix}gs -c <goat|mirai|other|category name>`, threadID);
+        return api.sendMessage(
+          `❌ Usage: ${prefix}gs -c <goat|goatcmd|goatevent|mirai|miraicmd|miraievent|other|category name>`,
+          threadID
+        );
       const rest = args.slice(2).join(" ");
-      if (["goat", "mirai", "other"].includes(catName.toLowerCase()))
-        return sendSearchPage(api, threadID, senderID, rest, 1, 5, prefix, { framework: catName.toLowerCase() });
+      const lower = catName.toLowerCase();
+      if (BUCKET_ALIASES[lower])
+        return sendSearchPage(api, threadID, senderID, rest, 1, 5, prefix, { bucket: BUCKET_ALIASES[lower] });
+      if (["goat", "mirai", "discord", "telegram"].includes(lower))
+        return sendSearchPage(api, threadID, senderID, rest, 1, 5, prefix, { framework: lower });
       return sendSearchPage(api, threadID, senderID, rest, 1, 5, prefix, { category: catName });
     }
 
@@ -1502,13 +1460,7 @@ Object.assign(module.exports, {
       if (!data || data.message) return api.sendMessage("❌ Not found.", threadID);
 
       if (!isNaN(query) && !Array.isArray(data) && !data.commands) {
-        const isPrem = premium.isPremiumCmd(data.name, data.author);
-        if (isPrem && !premium.isPremiumViewer(senderID))
-          return api.sendMessage("*This command is premium only*", threadID);
-
-        const finalMsg = isPrem
-          ? resultBlock(data) + `💬 Reply "in" to install`
-          : (
+        const finalMsg = (
               `${typeBadge(data)}\n` +
               `╭─‣ Name : ${data.name}\n` +
               `├‣ Author : ${data.author}\n` +
