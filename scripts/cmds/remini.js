@@ -1,10 +1,5 @@
 const axios = require("axios");
 
-const mahmud = async () => {
-        const base = await axios.get("https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json");
-        return base.data.mahmud;
-};
-
 module.exports = {
         config: {
                 name: "remini",
@@ -65,17 +60,15 @@ module.exports = {
                 api.setMessageReaction("⏳", event.messageID, () => {}, true);
 
                 try {
-                        const baseUrl = await mahmud();
-                        const apiUrl = `${baseUrl}/api/hd/mahmud?imgUrl=${encodeURIComponent(imgUrl)}`;
-                        
-                        const res = await axios.get(apiUrl, { responseType: "stream" });
+                        const { enhanceImage } = require("./assets/funImage");
+                        const image = await enhanceImage(imgUrl);
 
                         if (waitMsg?.messageID) api.unsendMessage(waitMsg.messageID);
                         api.setMessageReaction("✅", event.messageID, () => {}, true);
 
                         return api.sendMessage({
                                 body: getLang("success"),
-                                attachment: res.data
+                                attachment: image
                         }, event.threadID, event.messageID);
 
                 } catch (err) {

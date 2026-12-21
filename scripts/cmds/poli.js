@@ -2,11 +2,6 @@ const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
 
-const baseApiUrl = async () => {
-  const base = await axios.get("https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json");
-  return base.data.mahmud;
-};
-
 module.exports = {
   config: {
     name: "poli",
@@ -32,25 +27,23 @@ module.exports = {
     api.sendMessage("𝐖𝐚𝐢𝐭 𝐤𝐨𝐫𝐨 𝐣𝐚𝐧 <😘", event.threadID, event.messageID);
 
     try {
-      const styles = ["ultra detailed", "4k resolution", "realistic lighting", "artstation", "digital painting"];
-      const imagePaths = [];
+      const styles = ["ultra detailed", "4k resolution", "realistic lighting", "artstation"];
+      const seed = Date.now();
 
-      for (let i = 0; i < 4; i++) {
-        const enhancedPrompt = `${prompt}, ${styles[i % styles.length]}`;
+      const { generateAiImage } = require("./assets/funImage");
 
-        const response = await axios.post(`${await baseApiUrl()}/api/poli/generate`, {
-          prompt: enhancedPrompt
-        }, {
-          responseType: "arraybuffer",
-          headers: {
-            "author": module.exports.config.author
-          }
-        });
+      const imagePaths = (await Promise.all(styles.map(async (style, i) => {
+        try {
+          const buffer = await generateAiImage(`${prompt}, ${style}`, { seed: seed + i });
+          const filePath = path.join(cacheDir, `generated_${Date.now()}_${i}.png`);
+          fs.writeFileSync(filePath, buffer);
+          return filePath;
+        } catch (e) {
+          return null;
+        }
+      }))).filter(Boolean);
 
-        const filePath = path.join(cacheDir, `generated_${Date.now()}_${i}.png`);
-        fs.writeFileSync(filePath, response.data);
-        imagePaths.push(filePath);
-      }
+      if (!imagePaths.length) throw new Error("image generation failed");
 
       const attachments = imagePaths.map(p => fs.createReadStream(p));
       message.reply({

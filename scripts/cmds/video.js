@@ -2,11 +2,6 @@ const axios = require("axios");
 const fs = require('fs');
 const path = require('path');
 
-const baseApiUrl = async () => {
-        const base = await axios.get(`https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json`);
-        return base.data.mahmud; 
-};
-
 module.exports = {
         config: {
                 name: "video",
@@ -60,31 +55,24 @@ module.exports = {
                 try {
                         api.setMessageReaction("🐤", event.messageID, () => {}, true);
                         
-                        const apiUrl = await baseApiUrl();
-                        const checkurl = /^(?:https?:\/\/)?(?:m\.|www\.)?(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))((\w|-){11})(?:\S+)?$/;
-                        let videoID;
+                        const yt = require("./assets/yt");
+                        let videoID = yt.videoIdOf(args[0]);
 
-                        if (checkurl.test(args[0])) {
-                                videoID = args[0].match(checkurl)[1];
-                        } else {
+                        if (!videoID) {
                                 const keyWord = args.join(" ");
-                                const searchRes = await axios.get(`${apiUrl}/api/video/search?songName=${encodeURIComponent(keyWord)}`);
-                                if (!searchRes.data || searchRes.data.length === 0) {
+                                const results = await yt.search(keyWord, 1);
+                                if (!results.length) {
                                         api.setMessageReaction("🥹", event.messageID, () => {}, true);
                                         return message.reply(getLang("noResult"));
                                 }
-                                videoID = searchRes.data[0].id;
+                                videoID = results[0].id;
                         }
 
                         const cacheDir = path.join(__dirname, "cache");
                         if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir);
                         const filePath = path.join(cacheDir, `video_${videoID}.mp4`);
 
-                        const res = await axios.get(`${apiUrl}/api/video/download?link=${videoID}&format=mp4`);
-                        const { title, downloadLink } = res.data;
-
-                        const videoBuffer = (await axios.get(downloadLink, { responseType: "arraybuffer" })).data;
-                        fs.writeFileSync(filePath, Buffer.from(videoBuffer));
+                        const { title } = await yt.download(videoID, "video", filePath);
 
                         return message.reply({
                                 body: getLang("success", title),

@@ -2,11 +2,6 @@ const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
 
-const mahmud = async () => {
-  const response = await axios.get("https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json");
-  return response.data.mahmud;
-};
-
 module.exports = {
   config: {
     name: "horny",
@@ -27,34 +22,11 @@ module.exports = {
     }
     
     try {
-      const apiUrl = await mahmud();
-      const res = await axios.get(`${apiUrl}/api/album/videos/horny2?userID=${event.senderID}`);
-      if (!res.data.success || !res.data.videos.length)
-        return api.sendMessage("❌ | No videos found.", event.threadID, event.messageID);
-
-      const url = res.data.videos[Math.floor(Math.random() * res.data.videos.length)];
-      const filePath = path.join(__dirname, "temp_video.mp4");
-
-      const video = await axios({
-        url,
-        method: "GET",
-        responseType: "stream",
-        headers: { 'User-Agent': 'Mozilla/5.0' }
-      });
-
-      const writer = fs.createWriteStream(filePath);
-      video.data.pipe(writer);
-
-      writer.on("finish", () => {
-        api.sendMessage({
-          body: "𝐇𝐞𝐫𝐞'𝐬 𝐲𝐨𝐮𝐫 𝐇𝐨𝐫𝐧𝐲 𝐯𝐢𝐝𝐞𝐨 <😘",
-          attachment: fs.createReadStream(filePath)
-        }, event.threadID, () => fs.unlinkSync(filePath), event.messageID);
-      });
-
-      writer.on("error", () => {
-        api.sendMessage("❌ | Download error.", event.threadID, event.messageID);
-      });
+      api.sendMessage(
+        "❌ | এই সার্ভিসটি আর কাজ করছে না। পরে আবার চেষ্টা করো।",
+        event.threadID,
+        event.messageID
+      );
     } catch (e) {
       console.error("ERROR:", e);
       api.sendMessage("🥹error, contact MahMUD.", event.threadID, event.messageID);

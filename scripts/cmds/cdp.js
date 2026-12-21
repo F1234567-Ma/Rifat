@@ -1,10 +1,5 @@
 const axios = require("axios");
 
-const mahmud = async () => {
-        const base = await axios.get("https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json");
-        return base.data.mahmud;
-};
-
 module.exports = {
         config: {
                 name: "cdp",
@@ -56,38 +51,21 @@ module.exports = {
                 }
 
                 try {
-                        const baseURL = await mahmud();
+                        const { generateAiImage } = require("./assets/funImage");
 
-                        // List logic
                         if (args[0] === "list") {
-                                const res = await axios.get(`${baseURL}/api/cdp/list`);
-                                return message.reply(getLang("total", res.data.total));
+                                return message.reply(getLang("total", "∞ (generated on demand)"));
                         }
 
-                        // Get CDP logic
-                        const res = await axios.get(`${baseURL}/api/cdp`);
-                        const { boy, girl } = res.data;
+                        const seed = Math.floor(Math.random() * 1e6);
+                        const boy = await generateAiImage("anime couple matching profile picture, boy, aesthetic, soft lighting", { width: 512, height: 512, seed });
+                        const girl = await generateAiImage("anime couple matching profile picture, girl, aesthetic, soft lighting", { width: 512, height: 512, seed });
 
                         if (!boy || !girl) return message.reply(getLang("noData"));
 
-                        const getStream = async (url) => {
-                                const response = await axios({
-                                        method: "GET",
-                                        url,
-                                        responseType: "stream",
-                                        headers: { 'User-Agent': 'Mozilla/5.0' }
-                                });
-                                return response.data;
-                        };
-
-                        const attachments = [
-                                await getStream(boy),
-                                await getStream(girl)
-                        ];
-
                         return message.reply({
                                 body: getLang("success"),
-                                attachment: attachments
+                                attachment: [boy, girl]
                         });
 
                 } catch (err) {

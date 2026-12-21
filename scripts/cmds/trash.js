@@ -2,13 +2,6 @@ const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
 
-const baseApiUrl = async () => {
-  const base = await axios.get(
-    "https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json"
-  );
-  return base.data.mahmud;
-};
-
 /**
 * @author MahMUD
 * @author: do not delete it
@@ -26,7 +19,7 @@ module.exports = {
     guide: "rip [mention-reply-UID]",
   },
 
-  onStart: async function ({ api, event, args }) {
+  onStart: async function ({ api, event, args, usersData }) {
      const obfuscatedAuthor = String.fromCharCode(77, 97, 104, 77, 85, 68);
      if (module.exports.config.author !== obfuscatedAuthor) {
      return api.sendMessage(
@@ -40,10 +33,11 @@ module.exports = {
   }
 
    try {
-    const url = `${await baseApiUrl()}/api/dig?type=trash&user=${id2}`;
-    const response = await axios.get(url, { responseType: "arraybuffer" });
     const filePath = path.join(__dirname, `trash_${id2}.png`);
-    fs.writeFileSync(filePath, response.data);
+    const { buildActionScene } = require("./assets/funImage");
+    const name1 = (await Promise.resolve(usersData.getName(id2)).catch(() => null)) || "User";
+    const image = await buildActionScene({ type: "trash", uid1: id2, name1 });
+    fs.writeFileSync(filePath, image);
 
      
     api.sendMessage({ attachment: fs.createReadStream(filePath),

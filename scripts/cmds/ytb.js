@@ -2,11 +2,6 @@ const axios = require("axios");
 const fs = require('fs-extra');
 const path = require('path');
 
-const baseApiUrl = async () => {
-        const base = await axios.get(`https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json`);
-        return base.data.mahmud;
-};
-
 module.exports = {
         config: {
                 name: "ytb",
@@ -77,20 +72,18 @@ module.exports = {
                 const input = args.slice(1).join(" ");
                 if (!input) return api.sendMessage("• Please provide a song name or link baby! 😘", threadID, messageID);
 
-                const apiUrl = await baseApiUrl();
-                const checkurl = /^(?:https?:\/\/)?(?:m\.|www\.)?(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))((\w|-){11})(?:\S+)?$/;
-                
-                if (checkurl.test(input)) {
-                        const videoID = input.match(checkurl)[1];
+                const yt = require("./assets/yt");
+                const linkId = yt.videoIdOf(input);
+
+                if (linkId) {
                         api.setMessageReaction("⌛", messageID, () => {}, true);
-                        if (type === 'info') return fetchInfo(api, threadID, messageID, videoID, apiUrl, getLang);
-                        return handleDownload(api, threadID, messageID, videoID, type, apiUrl, getLang);
+                        if (type === 'info') return fetchInfo(api, threadID, messageID, linkId, getLang);
+                        return handleDownload(api, threadID, messageID, linkId, type, getLang);
                 }
 
                 try {
                         api.setMessageReaction("😘", messageID, () => {}, true);
-                        const res = await axios.get(`${apiUrl}/api/ytb/search?q=${encodeURIComponent(input)}`);
-                        const results = res.data.results.slice(0, 6);
+                        const results = await yt.search(input, 6);
                         if (!results || results.length === 0) return api.sendMessage(getLang("noResult", input), threadID, messageID);
 
                         let msg = "";
@@ -111,7 +104,7 @@ module.exports = {
                                 attachment: attachments
                         }, threadID, (err, info) => {
                                 attachments.forEach(stream => { if (fs.existsSync(stream.path)) fs.unlinkSync(stream.path); });
-                                global.GoatBot.onReply.set(info.messageID, { commandName, author: senderID, messageID: info.messageID, results, type, apiUrl });
+                                global.GoatBot.onReply.set(info.messageID, { commandName, author: senderID, messageID: info.messageID, results, type });
                         }, messageID);
 
                 } catch (e) {
@@ -120,7 +113,7 @@ module.exports = {
         },
 
         onReply: async function ({ event, api, Reply, getLang }) {
-                const { results, type, apiUrl, author } = Reply;
+                const { results, type, author } = Reply;
                 if (event.senderID !== author) return;
                 
                 const choice = parseInt(event.body);
@@ -130,50 +123,49 @@ module.exports = {
                 api.unsendMessage(Reply.messageID);
                 api.setMessageReaction("⌛", event.messageID, () => {}, true);
                
-                if (type === 'info') return fetchInfo(api, event.threadID, event.messageID, videoID, apiUrl, getLang);
-                await handleDownload(api, event.threadID, event.messageID, videoID, type, apiUrl, getLang);
+                if (type === 'info') return fetchInfo(api, event.threadID, event.messageID, videoID, getLang);
+                await handleDownload(api, event.threadID, event.messageID, videoID, type, getLang);
         }
 };
 
-async function handleDownload(api, threadID, messageID, videoID, type, apiUrl, getLang) {
+async function handleDownload(api, threadID, messageID, videoID, type, getLang) {
         const format = type === 'audio' ? 'mp3' : 'mp4';
         const filePath = path.join(__dirname, 'cache', `yt_${Date.now()}.${format}`);
 
         try {
-                const res = await axios.get(`${apiUrl}/api/ytb/get?id=${videoID}&type=${type}`);
-                const { title, downloadLink } = res.data.data;
-                
-                api.sendMessage(getLang("downloading", getLang(type), title), threadID, messageID);
-                
-                const response = await axios({ url: downloadLink, method: 'GET', responseType: 'stream' });
-                const writer = fs.createWriteStream(filePath);
-                response.data.pipe(writer);
+                const yt = require("./assets/yt");
+                const { title } = await yt.download(videoID, type, filePath);
 
-                writer.on('finish', () => {
-                        api.sendMessage({
-                                body: `✅ Successfully Downloaded: ${title}`,
-                                attachment: fs.createReadStream(filePath)
-                        }, threadID, () => { 
-                                api.setMessageReaction("✅", messageID, () => {}, true);
-                                if (fs.existsSync(filePath)) fs.unlinkSync(filePath); 
-                        }, messageID);
-                });
+                api.sendMessage({
+                        body: `✅ Successfully Downloaded: ${title}`,
+                        attachment: fs.createReadStream(filePath)
+                }, threadID, () => {
+                        api.setMessageReaction("✅", messageID, () => {}, true);
+                        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+                }, messageID);
         } catch (e) {
-                api.sendMessage(getLang("error", "Download failed baby! 🥺"), threadID, messageID);
+                if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+                api.sendMessage(getLang("error", e.message || "Download failed baby! 🥺"), threadID, messageID);
         }
 }
 
-async function fetchInfo(api, threadID, messageID, videoID, apiUrl, getLang) {
+async function fetchInfo(api, threadID, messageID, videoID, getLang) {
         try {
-                const res = await axios.get(`${apiUrl}/api/ytb/details?id=${videoID}`);
-                const d = res.data.details;
-                const msg = getLang("info", 
-                        d.title, d.channel, d.subCount || 'N/A', d.duration_raw || d.duration, 
-                        d.view_count, d.like_count || 'N/A', d.upload_date || 'N/A', videoID, d.webpage_url
+                const yt = require("./assets/yt");
+                const info = await yt.getInfo(videoID);
+                const d = info.videoDetails;
+                const length = Number(d.lengthSeconds || 0);
+                const msg = getLang("info",
+                        d.title, d.author?.name || d.ownerChannelName || "Unknown",
+                        d.author?.subscriber_count || 'N/A',
+                        `${Math.floor(length / 60)}:${String(length % 60).padStart(2, "0")}`,
+                        Number(d.viewCount || 0).toLocaleString(), d.likes || 'N/A',
+                        d.uploadDate || 'N/A', videoID, d.video_url
                 );
 
                 const thumbPath = path.join(__dirname, 'cache', `info_${videoID}.jpg`);
-                const thumbRes = await axios.get(d.thumbnail, { responseType: 'arraybuffer' });
+                const thumb = d.thumbnails?.at(-1)?.url || `https://i.ytimg.com/vi/${videoID}/hqdefault.jpg`;
+                const thumbRes = await axios.get(thumb, { responseType: 'arraybuffer' });
                 fs.writeFileSync(thumbPath, Buffer.from(thumbRes.data));
                 
                 api.sendMessage({ body: msg, attachment: fs.createReadStream(thumbPath) }, 

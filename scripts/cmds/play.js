@@ -1,10 +1,5 @@
 const axios = require("axios");
 
-const mahmud = async () => {
-        const base = await axios.get("https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json");
-        return base.data.mahmud;
-};
-
 module.exports = {
         config: {
                 name: "play",
@@ -58,19 +53,16 @@ module.exports = {
                 try {
                         api.setMessageReaction("🐤", event.messageID, () => {}, true);
 
-                        const baseUrl = await mahmud();
-                        const apiUrl = `${baseUrl}/api/play?mahmud=${encodeURIComponent(query)}`;
+                        const yt = require("./assets/yt");
+                        const results = await yt.search(query, 1);
+                        if (!results.length) throw new Error(`no result for "${query}"`);
 
-                        const response = await axios({
-                                method: "GET",
-                                url: apiUrl,
-                                responseType: "stream",
-                                headers: { author: authorName }
-                        });
+                        const info = await yt.getInfo(results[0].id);
+                        const stream = yt.streamOf(info, "audio");
 
                         return message.reply({
-                                body: getLang("success", query),
-                                attachment: response.data
+                                body: getLang("success", info.videoDetails.title),
+                                attachment: stream
                         }, () => {
                                 api.setMessageReaction("🪽", event.messageID, () => {}, true);
                         });

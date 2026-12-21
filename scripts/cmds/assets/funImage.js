@@ -243,4 +243,219 @@ async function buildFunScene({ type = "toilet", uid, name = "User", caption }) {
 	return canvas.toBuffer("image/png");
 }
 
-module.exports = { loadAvatar, loadAvatarBuffer, loadEmoji, buildPairCard, buildFunScene };
+const ACTIONS = {
+	bed: { emoji: "1f6cf", caption: "Bed Scene", two: true, bg: ["#2c3e50", "#4ca1af"] },
+	bro: { emoji: "1f91d", caption: "Bro & Sis", two: true, bg: ["#232526", "#414345"] },
+	buttslap: { emoji: "1f351", caption: "Butt Slap 💥", two: true, bg: ["#41295a", "#2f0743"] },
+	cockroach: { emoji: "1fab3", caption: "Cockroach 🪳", two: false, bg: ["#3e2723", "#6d4c41"] },
+	cow: { emoji: "1f404", caption: "Cow 🐄", two: true, bg: ["#134e5e", "#71b280"] },
+	elephant: { emoji: "1f418", caption: "Elephant 🐘", two: true, bg: ["#5a3f37", "#2c7744"] },
+	jail: { emoji: "1f693", caption: "Jail 🚔", two: false, bg: ["#232526", "#535353"] },
+	kiss: { emoji: "1f48b", caption: "Kiss 💋", two: true, bg: ["#ff5f6d", "#ffc371"] },
+	trash: { emoji: "1f5d1", caption: "Trash 🗑️", two: false, bg: ["#485563", "#29323c"] },
+	tuntun: { emoji: "1f425", caption: "Tuntun 🐥", two: true, bg: ["#f7971e", "#ffd200"] },
+	myboy: { emoji: "1f499", caption: "My Boy 💙", two: true, bg: ["#2193b0", "#6dd5ed"] },
+	myking: { emoji: "1f451", caption: "My King 👑", two: true, bg: ["#141e30", "#c9a227"] },
+	myqueen: { emoji: "1f478", caption: "My Queen 👸", two: true, bg: ["#7b4397", "#dc2430"] }
+};
+
+async function buildActionScene({ type, uid1, uid2, name1 = "User", name2 = "Partner" }) {
+	const theme = ACTIONS[type] || ACTIONS.kiss;
+	const width = 900, height = 900;
+	const canvas = createCanvas(width, height);
+	const ctx = canvas.getContext("2d");
+
+	drawBackground(ctx, width, height, theme.bg, 12);
+
+	const [avatar1, avatar2, emoji] = await Promise.all([
+		loadAvatar(uid1),
+		theme.two ? loadAvatar(uid2) : Promise.resolve(null),
+		loadEmoji(theme.emoji)
+	]);
+
+	const radius = theme.two ? 138 : 210;
+	const y = theme.two ? 330 : 340;
+	const spots = theme.two
+		? [[avatar1, 215, name1], [avatar2, width - 215, name2]]
+		: [[avatar1, width / 2, name1]];
+
+	for (const [image, x, name] of spots) {
+		ctx.beginPath();
+		ctx.arc(x, y, radius + 10, 0, Math.PI * 2);
+		ctx.fillStyle = "rgba(255,255,255,0.15)";
+		ctx.fill();
+		ctx.lineWidth = 8;
+		ctx.strokeStyle = "rgba(255,255,255,0.85)";
+		ctx.stroke();
+
+		if (image) circleImage(ctx, image, x, y, radius);
+		else placeholder(ctx, x, y, radius, name);
+
+		ctx.fillStyle = "#ffffff";
+		ctx.font = `bold 30px ${NAME_FONT}`;
+		ctx.textAlign = "center";
+		ctx.textBaseline = "alphabetic";
+		const short = String(name).length > 16 ? String(name).slice(0, 15) + "…" : String(name);
+		ctx.fillText(short, x, y + radius + 58);
+	}
+
+	const badgeX = theme.two ? width / 2 : width / 2 + 200;
+	const badgeY = theme.two ? y - 10 : y + 170;
+	ctx.beginPath();
+	ctx.arc(badgeX, badgeY, 74, 0, Math.PI * 2);
+	ctx.fillStyle = "rgba(0,0,0,0.4)";
+	ctx.fill();
+	ctx.lineWidth = 6;
+	ctx.strokeStyle = "rgba(255,255,255,0.8)";
+	ctx.stroke();
+	drawEmoji(ctx, emoji, theme.emoji, badgeX, badgeY, 104);
+
+	ctx.fillStyle = "#ffffff";
+	ctx.font = `bold 52px ${NAME_FONT}`;
+	ctx.textAlign = "center";
+	ctx.textBaseline = "middle";
+	ctx.fillText(theme.caption, width / 2, height - 110);
+
+	return canvas.toBuffer("image/png");
+}
+
+function wrapText(ctx, text, maxWidth) {
+	const words = String(text).split(/\s+/);
+	const lines = [];
+	let line = "";
+	for (const word of words) {
+		const test = line ? line + " " + word : word;
+		if (ctx.measureText(test).width > maxWidth && line) {
+			lines.push(line);
+			line = word;
+		}
+		else line = test;
+	}
+	if (line) lines.push(line);
+	return lines;
+}
+
+async function buildSayImage(text, author) {
+	const width = 900;
+	const probe = createCanvas(width, 10).getContext("2d");
+	probe.font = `48px ${NAME_FONT}`;
+	const lines = wrapText(probe, text, width - 140);
+	const height = Math.max(320, 140 + lines.length * 70 + (author ? 70 : 0));
+
+	const canvas = createCanvas(width, height);
+	const ctx = canvas.getContext("2d");
+
+	ctx.fillStyle = "#ffffff";
+	ctx.fillRect(0, 0, width, height);
+	ctx.fillStyle = "#111111";
+	ctx.fillRect(0, 0, 18, height);
+
+	ctx.font = `48px ${NAME_FONT}`;
+	ctx.textAlign = "left";
+	ctx.textBaseline = "top";
+	let y = 70;
+	for (const line of lines) {
+		ctx.fillText(line, 70, y);
+		y += 70;
+	}
+
+	if (author) {
+		ctx.font = `32px ${NAME_FONT}`;
+		ctx.fillStyle = "#555555";
+		ctx.fillText("— " + author, width - 70 - ctx.measureText("— " + author).width, height - 70);
+	}
+
+	return canvas.toBuffer("image/png");
+}
+
+async function enhanceImage(url) {
+	const image = await fetchImage(url, 30000);
+	if (!image) throw new Error("could not download the image");
+
+	const maxWidth = 2400;
+	const scale = Math.min(2, maxWidth / image.width);
+	const width = Math.round(image.width * scale);
+	const height = Math.round(image.height * scale);
+
+	const canvas = createCanvas(width, height);
+	const ctx = canvas.getContext("2d");
+	ctx.imageSmoothingEnabled = true;
+	ctx.imageSmoothingQuality = "high";
+	ctx.filter = "contrast(1.08) saturate(1.15)";
+	ctx.drawImage(image, 0, 0, width, height);
+
+	return canvas.toBuffer("image/png");
+}
+
+async function generateAiImage(prompt, { width = 512, height = 512, seed, attempts = 6 } = {}) {
+	const url = "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt)
+		+ `?width=${width}&height=${height}&nologo=true&seed=${seed ?? Math.floor(Math.random() * 1e9)}`;
+
+	let lastError;
+	for (let attempt = 1; attempt <= attempts; attempt++) {
+		try {
+			const res = await axios.get(url, { responseType: "arraybuffer", timeout: 120000 });
+			if (res.data && res.data.length > 1000) return Buffer.from(res.data);
+			lastError = new Error("empty image response");
+		} catch (err) {
+			lastError = err;
+		}
+		await new Promise(resolve => setTimeout(resolve, Math.min(3000 * attempt, 15000)));
+	}
+	throw lastError || new Error("image generation failed");
+}
+
+async function removeBackground(url, tolerance = 32) {
+	const image = await fetchImage(url, 30000);
+	if (!image) throw new Error("could not download the image");
+
+	const width = image.width, height = image.height;
+	const canvas = createCanvas(width, height);
+	const ctx = canvas.getContext("2d");
+	ctx.drawImage(image, 0, 0);
+
+	const data = ctx.getImageData(0, 0, width, height);
+	const px = data.data;
+	const visited = new Uint8Array(width * height);
+	const queue = [];
+
+	const near = (i, r, g, b) =>
+		Math.abs(px[i] - r) <= tolerance &&
+		Math.abs(px[i + 1] - g) <= tolerance &&
+		Math.abs(px[i + 2] - b) <= tolerance;
+
+	const push = (x, y, r, g, b) => {
+		const p = y * width + x;
+		if (visited[p]) return;
+		const i = p * 4;
+		if (!near(i, r, g, b)) return;
+		visited[p] = 1;
+		px[i + 3] = 0;
+		queue.push(p);
+	};
+
+	const seeds = [];
+	for (let x = 0; x < width; x++) { seeds.push([x, 0], [x, height - 1]); }
+	for (let y = 0; y < height; y++) { seeds.push([0, y], [width - 1, y]); }
+
+	for (const [x, y] of seeds) {
+		const i = (y * width + x) * 4;
+		push(x, y, px[i], px[i + 1], px[i + 2]);
+	}
+
+	while (queue.length) {
+		const p = queue.pop();
+		const x = p % width, y = (p - x) / width;
+		const i = p * 4;
+		const r = px[i], g = px[i + 1], b = px[i + 2];
+		if (x > 0) push(x - 1, y, r, g, b);
+		if (x < width - 1) push(x + 1, y, r, g, b);
+		if (y > 0) push(x, y - 1, r, g, b);
+		if (y < height - 1) push(x, y + 1, r, g, b);
+	}
+
+	ctx.putImageData(data, 0, 0);
+	return canvas.toBuffer("image/png");
+}
+
+module.exports = { loadAvatar, loadAvatarBuffer, loadEmoji, buildPairCard, buildFunScene, buildActionScene, buildSayImage, enhanceImage, generateAiImage, removeBackground };

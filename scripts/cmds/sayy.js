@@ -1,10 +1,5 @@
 const axios = require("axios");
 
-const baseApiUrl = async () => {
-        const base = await axios.get("https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json");
-        return base.data.mahmud;
-};
-
 module.exports = {
         config: {
                 name: "sayy",
@@ -56,16 +51,12 @@ module.exports = {
                 try {
                         api.setMessageReaction("⏳", event.messageID, () => {}, true);
 
-                        const baseUrl = await baseApiUrl();
-                        const response = await axios.get(`${baseUrl}/api/say`, {
-                                params: { text },
-                                headers: { "Author": authorName },
-                                responseType: "stream"
-                        });
+                        const { buildSayImage } = require("./assets/funImage");
+                        const image = await buildSayImage(text);
 
                         return message.reply({
                                 body: "",
-                                attachment: response.data
+                                attachment: image
                         }, () => {
                                 api.setMessageReaction("🪽", event.messageID, () => {}, true);
                         });

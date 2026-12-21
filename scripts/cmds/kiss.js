@@ -2,13 +2,6 @@ const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
 
-const mahmud = async () => {
-  const base = await axios.get(
-    "https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json"
-  );
-  return base.data.mahmud;
-};
-
 /**
  * @author MahMUD
  * @author: do not delete it
@@ -26,7 +19,7 @@ module.exports = {
     guide: "{pn} @mention"
   },
 
-  onStart: async function ({ message, event, api }) {
+  onStart: async function ({ message, event, api, usersData }) {
     try {
       const obfuscatedAuthor = String.fromCharCode(77, 97, 104, 77, 85, 68);
       if (module.exports.config.author.trim() !== obfuscatedAuthor) {
@@ -45,20 +38,15 @@ module.exports = {
       const senderID = event.senderID;
       const targetID = mention[0];
 
-      const base = await mahmud();
-      const apiURL = `${base}/api/kiss`;
-
-      const response = await axios.post(
-        apiURL,
-        { senderID, targetID },
-        { responseType: "arraybuffer" }
-      );
-
       const imgPath = path.join(
         __dirname,
         `kiss_${senderID}_${targetID}.png`
       );
-      fs.writeFileSync(imgPath, Buffer.from(response.data, "binary"));
+      const { buildActionScene } = require("./assets/funImage");
+      const name1 = (await Promise.resolve(usersData.getName(senderID)).catch(() => null)) || "User";
+      const name2 = (await Promise.resolve(usersData.getName(targetID)).catch(() => null)) || "Partner";
+      const image = await buildActionScene({ type: "kiss", uid1: senderID, uid2: targetID, name1, name2 });
+      fs.writeFileSync(imgPath, image);
 
       message.reply({
         body: "💋 Here’s your kiss image!",

@@ -2,11 +2,6 @@ const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
 
-const baseApiUrl = async () => {
-        const base = await axios.get("https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json");
-        return base.data.mahmud;
-};
-
 module.exports = {
         config: {
                 name: "cow",
@@ -40,7 +35,7 @@ module.exports = {
                 }
         },
 
-        onStart: async function ({ api, event, args, getLang }) {
+        onStart: async function ({ api, event, args, getLang, usersData }) {
                 const authorName = String.fromCharCode(77, 97, 104, 77, 85, 68);
                 if (this.config.author !== authorName) {
                         return api.sendMessage("You are not authorized to change the author name.", event.threadID, event.messageID);
@@ -58,11 +53,11 @@ module.exports = {
                 try {
                         api.setMessageReaction("⏳", messageID, () => { }, true);
 
-                        const apiUrl = await baseApiUrl();
-                        const url = `${apiUrl}/api/dig?type=cow&user=${id2}`;
-
-                        const response = await axios.get(url, { responseType: "arraybuffer" });
-                        fs.writeFileSync(filePath, Buffer.from(response.data));
+                        const { buildActionScene } = require("./assets/funImage");
+                        const name1 = (await Promise.resolve(usersData.getName(event.senderID)).catch(() => null)) || "User";
+                        const name2 = (await Promise.resolve(usersData.getName(id2)).catch(() => null)) || "Partner";
+                        const image = await buildActionScene({ type: "cow", uid1: event.senderID, uid2: id2, name1, name2 });
+                        fs.writeFileSync(filePath, image);
 
                         api.sendMessage({
                                 body: getLang("success"),

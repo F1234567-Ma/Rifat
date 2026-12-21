@@ -2,13 +2,6 @@ const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
 
-const baseApiUrl = async () => {
-  const base = await axios.get(
-    "https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json"
-  );
-  return base.data.mahmud;
-};
-
 /**
 * @author MahMUD
 * @author: do not delete it
@@ -26,7 +19,7 @@ module.exports = {
     guide: "kiss2 [mention/reply/UID]",
   },
 
-  onStart: async function ({ api, event, args }) {
+  onStart: async function ({ api, event, args, usersData }) {
     const obfuscatedAuthor = String.fromCharCode(77, 97, 104, 77, 85, 68);
     if (module.exports.config.author !== obfuscatedAuthor) {
       return api.sendMessage("You are not authorized to change the author name.", event.threadID, event.messageID);
@@ -51,11 +44,12 @@ module.exports = {
     }
 
     try {
-      const url = `${await baseApiUrl()}/api/dig?type=kiss&user=${id}&user2=${id2}`;
-
-      const response = await axios.get(url, { responseType: "arraybuffer" });
       const filePath = path.join(__dirname, `kiss_${id2}.png`);
-      fs.writeFileSync(filePath, response.data);
+      const { buildActionScene } = require("./assets/funImage");
+      const name1 = (await Promise.resolve(usersData.getName(id)).catch(() => null)) || "User";
+      const name2 = (await Promise.resolve(usersData.getName(id2)).catch(() => null)) || "Partner";
+      const image = await buildActionScene({ type: "kiss", uid1: id, uid2: id2, name1, name2 });
+      fs.writeFileSync(filePath, image);
 
       api.sendMessage(
         {

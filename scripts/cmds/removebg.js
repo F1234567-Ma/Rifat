@@ -2,11 +2,6 @@ const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
 
-const mahmud = async () => {
-        const base = await axios.get("https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json");
-        return base.data.mahmud;
-};
-
 module.exports = {
         config: {
                 name: "removebg",
@@ -61,32 +56,20 @@ module.exports = {
                         api.setMessageReaction("⏳", messageID, () => { }, true);
 
                         const imageUrl = messageReply.attachments[0].url;
-                        const apiUrlBase = await mahmud();
+                        const { removeBackground } = require("./assets/funImage");
+                        const cleaned = await removeBackground(imageUrl);
 
-                        const response = await axios.post(
-                                `${apiUrlBase}/api/rmbg`,
-                                { imageUrl },
-                                { responseType: "stream" }
-                        );
+                        fs.writeFileSync(outputPath, cleaned);
 
-                        const writer = fs.createWriteStream(outputPath);
-                        response.data.pipe(writer);
-
-                        writer.on("finish", () => {
-                                api.sendMessage({
-                                        body: getLang("success"),
-                                        attachment: fs.createReadStream(outputPath)
-                                }, threadID, (err) => {
-                                        if (!err) {
-                                                api.setMessageReaction("🪽", messageID, () => { }, true);
-                                        }
-                                        if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath);
-                                }, messageID);
-                        });
-
-                        writer.on("error", (err) => {
-                                throw err;
-                        });
+                        api.sendMessage({
+                                body: getLang("success"),
+                                attachment: fs.createReadStream(outputPath)
+                        }, threadID, (err) => {
+                                if (!err) {
+                                        api.setMessageReaction("🪽", messageID, () => { }, true);
+                                }
+                                if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath);
+                        }, messageID);
 
                 } catch (error) {
                         api.setMessageReaction("❌", messageID, () => { }, true);

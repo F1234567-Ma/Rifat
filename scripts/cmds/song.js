@@ -2,15 +2,6 @@ const axios = require("axios");
 const fs = require('fs-extra');
 const path = require('path');
 
-const baseApiUrl = async () => {
-    try {
-        const base = await axios.get(`https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json`);
-        return base.data.mahmud;
-    } catch (e) {
-        throw new Error("API base URL fetching failed!");
-    }
-};
-
 module.exports = {
     config: {
         name: "song",
@@ -56,20 +47,18 @@ module.exports = {
         if (!input) return api.sendMessage("• Please provide a song name or YouTube link.", threadID, messageID);
 
         try {
-            const apiUrl = await baseApiUrl();
-            const checkurl = /^(?:https?:\/\/)?(?:m\.|www\.)?(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))((\w|-){11})(?:\S+)?$/;
+            const yt = require("./assets/yt");
+            const linkId = yt.videoIdOf(input);
 
             // Direct Link Download
-            if (checkurl.test(input)) {
-                const videoID = input.match(checkurl)[1];
+            if (linkId) {
                 api.setMessageReaction("⌛", messageID, () => {}, true);
-                return handleDownload(api, threadID, messageID, videoID, apiUrl, getLang);
+                return handleDownload(api, threadID, messageID, linkId, getLang);
             }
 
             // Search Songs
             api.setMessageReaction("⏳", messageID, () => {}, true);
-            const res = await axios.get(`${apiUrl}/api/ytb/search?q=${encodeURIComponent(input)}`);
-            const results = res.data && res.data.results ? res.data.results.slice(0, 6) : [];
+            const results = await yt.search(input, 6);
 
             if (results.length === 0) {
                 api.setMessageReaction("❌", messageID, () => {}, true);
@@ -124,7 +113,6 @@ module.exports = {
                     commandName,
                     author: senderID,
                     results,
-                    apiUrl,
                     messageID: info.messageID
                 });
             }, messageID);
@@ -136,7 +124,7 @@ module.exports = {
     },
 
     onReply: async function ({ event, api, Reply, getLang }) {
-        const { results, apiUrl, author, messageID: replyMsgID } = Reply;
+        const { results, author, messageID: replyMsgID } = Reply;
         
         if (event.senderID !== author) return;
 
@@ -151,47 +139,26 @@ module.exports = {
         if (replyMsgID) api.unsendMessage(replyMsgID);
         
         api.setMessageReaction("📥", event.messageID, () => {}, true);
-        await handleDownload(api, event.threadID, event.messageID, videoID, apiUrl, getLang);
+        await handleDownload(api, event.threadID, event.messageID, videoID, getLang);
     }
 };
 
-async function handleDownload(api, threadID, messageID, videoID, apiUrl, getLang) {
+async function handleDownload(api, threadID, messageID, videoID, getLang) {
     const cacheDir = path.join(__dirname, 'cache');
     if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
     const filePath = path.join(cacheDir, `song_${Date.now()}.mp3`);
 
     try {
-        const res = await axios.get(`${apiUrl}/api/ytb/get?id=${videoID}&type=audio`);
-        if (!res.data || !res.data.data || !res.data.data.downloadLink) {
-            throw new Error("Download link not found from API.");
-        }
+        const yt = require("./assets/yt");
+        const { title } = await yt.download(videoID, "audio", filePath);
 
-        const { title, downloadLink } = res.data.data;
-
-        const response = await axios({
-            url: downloadLink,
-            method: 'GET',
-            responseType: 'stream'
-        });
-
-        const writer = fs.createWriteStream(filePath);
-        response.data.pipe(writer);
-
-        writer.on('finish', () => {
-            api.sendMessage({
-                body: getLang("success", title || "Music Track"),
-                attachment: fs.createReadStream(filePath)
-            }, threadID, (err) => {
-                api.setMessageReaction("✅", messageID, () => {}, true);
-                if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-            }, messageID);
-        });
-
-        writer.on('error', (err) => {
+        api.sendMessage({
+            body: getLang("success", title || "Music Track"),
+            attachment: fs.createReadStream(filePath)
+        }, threadID, () => {
+            api.setMessageReaction("✅", messageID, () => {}, true);
             if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-            api.setMessageReaction("❌", messageID, () => {}, true);
-            api.sendMessage(getLang("error", "Stream writing failed!"), threadID, messageID);
-        });
+        }, messageID);
 
     } catch (e) {
         if (fs.existsSync(filePath)) fs.unlinkSync(filePath);

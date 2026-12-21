@@ -2,13 +2,6 @@ const axios = require("axios");
 const fs = require("fs-extra");
 const path = require("path");
 
-const baseApiUrl = async () => {
-  const base = await axios.get(
-    "https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json"
-  );
-  return base.data.mahmud;
-};
-
 /**
 * @author MahMUD
 * @author: do not delete it
@@ -55,14 +48,10 @@ module.exports = {
     const name2 = info2.name;
 
     try {
-      const apiUrl = await baseApiUrl();
-      const { data } = await axios.get(
-        `${apiUrl}/api/pair?user1=${user1}&user2=${user2}&style=26`,
-        { responseType: "arraybuffer" }
-      );
-
       const file = path.join(__dirname, `myking_${senderID}.png`);
-      fs.writeFileSync(file, Buffer.from(data));
+      const { buildActionScene } = require("./assets/funImage");
+      const image = await buildActionScene({ type: "myking", uid1: user1, uid2: user2, name1, name2 });
+      fs.writeFileSync(file, image);
 
       api.sendMessage(
         {

@@ -1,10 +1,5 @@
 const axios = require("axios");
 
-const mahmud = async () => {
-        const base = await axios.get("https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json");
-        return base.data.mahmud;
-};
-
 module.exports = {
         config: {
                 name: "meme",
@@ -53,9 +48,8 @@ module.exports = {
                 try {
                         api.setMessageReaction("⏳", event.messageID, () => {}, true);
                         
-                        const apiUrlBase = await mahmud();
-                        const res = await axios.get(`${apiUrlBase}/api/meme`);
-                        const imageUrl = res.data?.imageUrl;
+                        const res = await axios.get("https://meme-api.com/gimme", { timeout: 15000 });
+                        const imageUrl = res.data?.url;
 
                         if (!imageUrl) return message.reply(getLang("noResult"));
 
