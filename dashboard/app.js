@@ -310,8 +310,15 @@ module.exports = async (api) => {
 			? `${process.env.PROJECT_DOMAIN}.glitch.me`
 			: `localhost:${PORT}`}`;
 	dashBoardUrl.includes("localhost") && (dashBoardUrl = dashBoardUrl.replace("https", "http"));
-	await server.listen(PORT);
-	utils.log.info("DASHBOARD", `Dashboard is running: ${dashBoardUrl}`);
+	try {
+		await server.listen(PORT);
+		utils.log.info("DASHBOARD", `Dashboard is running: ${dashBoardUrl}`);
+	} catch (err) {
+		// Port already taken (another instance or a stale process) must not
+		// crash the bot — the dashboard is optional.
+		utils.log.err("DASHBOARD", `Cannot listen on port ${PORT}: ${err.message} — dashboard disabled, bot keeps running.`);
+		return;
+	}
 	// Only expose the uptime socket.io channel when the uptime server
 	// feature is actually enabled and a verifyToken is configured — otherwise
 	// the socket starts with an empty token and logs a misleading

@@ -67,6 +67,11 @@
   },
   "timeZone": "Asia/Dhaka",
   "credentials": {
+    "enable": false,
+    "email": "",
+    "password": "",
+    "twofactor": "",
+    "notes": "enable=true হলে বট ইমেইল/পাসওয়ার্ড দিয়ে নিজের আলাদা সেশন বানাবে — আপনার ব্রাউজার লগআউট হবে না।",
     "gmailAccount": {
       "email": "",
       "clientId": "",

@@ -38,7 +38,7 @@ async function simsimiRequest(pathFn, options = {}) {
 module.exports.config = {
   name: "baby",
   version: "4.2.0",
-  role: 0,
+  role: { onStart: 0, onChat: 0, onReply: 0 },
   author: "rX",
   countTime: 0,
   category: "chat",

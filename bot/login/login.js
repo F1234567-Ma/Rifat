@@ -579,9 +579,19 @@ async function startBot(_0x3cad9e) {
       pushI_user(_0x812929, facebookAccount.i_user);
     }
     let _0x54729a = false;
-    login({
-      'appState': _0x812929
-    }, global.GoatBot.config.optionsFca, async function (_0x3f689f, _0x4d5048) {
+    // Own-session login: a bot that reuses the cookies exported from your
+    // browser shares that exact Facebook session. Facebook binds a session to
+    // one client, so the bot's traffic from another IP rotates `xs` and the
+    // browser gets logged out. Logging in with the account's own credentials
+    // gives the bot a separate session and leaves the browser alone.
+    const botCreds = global.GoatBot.config.credentials || {};
+    const ownSession = botCreds.enable === true && botCreds.email && botCreds.password;
+    if (ownSession)
+      log.warn("LOGIN FACEBOOK", "Own-session login enabled — bot gets its own session, your browser stays logged in.");
+    const loginData = ownSession
+      ? { email: botCreds.email, password: botCreds.password, twofactor: botCreds.twofactor || undefined }
+      : { appState: _0x812929 };
+    login(loginData, global.GoatBot.config.optionsFca, async function (_0x3f689f, _0x4d5048) {
       if (_0x3f689f) {
         log.err("LOGIN FACEBOOK", "Login failed:", _0x3f689f);
         process.exit(1);
