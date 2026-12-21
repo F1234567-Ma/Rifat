@@ -55,12 +55,22 @@ function pickRandom() {
   return lastRandom;
 }
 
+// Three effects per row keeps each line inside a Messenger bubble.
+function effectRows(keys, indent) {
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 3) {
+    const row = keys.slice(i, i + 3).map(k => `${EFFECTS[k].emoji} ${k}`).join("  ");
+    rows.push(indent + row);
+  }
+  return rows;
+}
+
 function usageCard(prefix) {
-  const textList = TEXT_KEYS.map(k => `${EFFECTS[k].emoji} ${k}`).join("  ");
-  const avatarList = AVATAR_KEYS.map(k => `${EFFECTS[k].emoji} ${k}`).join("  ");
   return card("🎭", [
-    `📝 Text   : ${textList}`,
-    `🧑 Avatar : ${avatarList}`,
+    "📝 Text",
+    ...effectRows(TEXT_KEYS, "   "),
+    "🧑 Avatar",
+    ...effectRows(AVATAR_KEYS, "   "),
     "",
     `⚡ ${prefix}effect <name> <message>`,
     `💬 ${prefix}effect <name> (reply)`,
