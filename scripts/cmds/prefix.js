@@ -1,7 +1,37 @@
 const fs = require("fs-extra");
 const { card } = require("./assets/msgCard");
 
+const PREFIX_VIDEOS = [
+  "https://files.catbox.moe/rr8dip.mp4",
+  "https://files.catbox.moe/haj36u.mp4",
+  "https://files.catbox.moe/jsxz8w.mp4",
+  "https://files.catbox.moe/yuoyhr.mp4"
+];
 const PREFIX_CHECK_GIF = "https://files.catbox.moe/ddo1rt.gif";
+
+let videoIndex = 0;
+
+// Rotates through PREFIX_VIDEOS so consecutive "prefix" calls show different
+// clips, falling back to the static GIF if the chosen video cannot be fetched.
+async function prefixMedia() {
+  const links = PREFIX_VIDEOS.filter(url => url && url.trim() !== "");
+  if (links.length) {
+    const url = links[videoIndex % links.length];
+    videoIndex = (videoIndex + 1) % links.length;
+    try {
+      const stream = await global.utils.getStreamFromURL(url);
+      if (stream) return stream;
+    } catch (vidErr) {
+      console.error("[prefix.js - video error]", vidErr && vidErr.message ? vidErr.message : vidErr);
+    }
+  }
+  try {
+    return await global.utils.getStreamFromURL(PREFIX_CHECK_GIF);
+  } catch (gifErr) {
+    console.error("[prefix.js - GIF error]", gifErr && gifErr.message ? gifErr.message : gifErr);
+    return null;
+  }
+}
 
 // Messenger effects are picked per message and never twice in a row, so each
 // reply animates differently. Avatar effects need their own GIF upload, so the
@@ -264,13 +294,7 @@ module.exports = {
         `👥 Members : ${memberCount}`
       ]);
 
-      let stream = null;
-      try {
-        stream = await global.utils.getStreamFromURL(PREFIX_CHECK_GIF);
-      } catch (gifErr) {
-        console.error("[prefix.js - GIF error]", gifErr);
-      }
-
+      const stream = await prefixMedia();
       const form = stream ? { body: boxMessage, attachment: stream } : { body: boxMessage };
       return sendEffect(api, event.threadID, form, event.messageID, null, TEXT_EFFECTS);
 
