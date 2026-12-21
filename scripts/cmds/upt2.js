@@ -113,7 +113,7 @@ function buildReport(event) {
 module.exports = {
   config: {
     name: "upt2",
-    aliases: ["up2", "runtime2", "status2"],
+    aliases: ["runtime2", "status2"],
     version: "1.4.0",
     author: "rX",
     countDown: 5,

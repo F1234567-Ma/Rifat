@@ -118,6 +118,16 @@ global.client = {
 	commandBanned: configCommands.commandBanned
 };
 
+// Runtime folders are gitignored, so a fresh clone has none of them. Commands
+// write images/temp files into these paths without creating them first.
+for (const dir of [
+        "data", "database", "logs", "backups",
+        "scripts/cmds/cache", "scripts/cmds/tmp",
+        "scripts/events/tmp", "scripts/events/data", "scripts/tmp"
+]) {
+        try { fs.ensureDirSync(path.normalize(`${__dirname}/${dir}`)); } catch { }
+}
+
 const utils = require("./utils.js");
 global.utils = utils;
 const { colors } = utils;

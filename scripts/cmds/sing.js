@@ -48,6 +48,7 @@ const { createReadStream } = require("fs");
 module.exports = {
   config: {
     name: "sing",
+    aliases: ["song"],
     version: "4.6",
     author: "xalman",
     countDown: 5,

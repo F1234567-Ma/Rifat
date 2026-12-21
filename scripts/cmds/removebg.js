@@ -10,7 +10,7 @@ const mahmud = async () => {
 module.exports = {
         config: {
                 name: "removebg",
-                aliases: ["rmbg", "rbg"],
+                aliases: ["rmbg"],
                 version: "1.7",
                 author: "MahMUD",
                 countDown: 10,

@@ -4,7 +4,7 @@ const path = require("path");
 
 module.exports = {
   config: {
-    name: "pinterest",
+    name: "pin",
     aliases: ["pin", "pint"],
     version: "1.0",
     author: "nexo_here",

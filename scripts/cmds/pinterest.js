@@ -5,7 +5,7 @@ const fs = require("fs");
 module.exports = {
   config: {
     name: "pinterest",
-    aliases: ["pin"],
+    aliases: ["pinterest2"],
     version: "0.0.7",
     author: "Azadx69x",
     role: 0,

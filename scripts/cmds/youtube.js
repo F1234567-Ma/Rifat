@@ -13,7 +13,7 @@ async function fetchStream(url) {
 module.exports = {
   config: {
     name: "youtube",
-    aliases: ["ytb"],
+    aliases: ["ytube"],
     version: "1.1.1",
     author: "Azadx69x",
     countDown: 5,

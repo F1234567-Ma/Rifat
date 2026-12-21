@@ -139,6 +139,10 @@ module.exports = async function (api, threadModel, userModel, dashBoardModel, gl
 						if (GoatBot.aliases.has(alias))
 							continue;
 
+						// An alias must never shadow a real command name.
+						if (GoatBot.commands.has(alias))
+							continue;
+
 						validAliases.push(alias);
 					}
 
@@ -161,6 +165,12 @@ module.exports = async function (api, threadModel, userModel, dashBoardModel, gl
 				commandError.push({ name: file, error });
 			}
 		}
+
+		// Files load in alphabetical order, so a later alias can still land on top
+		// of an already-registered command. Strip those once everything is in.
+		for (const alias of [...GoatBot.aliases.keys()])
+			if (GoatBot.commands.has(alias))
+				GoatBot.aliases.delete(alias);
 
 		if (commandError.length > 0) {
 			log.err("LOADED", `Error loading some ${text}s`);

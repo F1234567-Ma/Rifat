@@ -6,7 +6,7 @@ const axios = require("axios");
 module.exports = {
   config: {
     name: "goatstore",
-    aliases: ["gs", "cmdstore", "commandstore"],
+    aliases: ["gs", "cmdstore"],
     version: "20.0.0",
     author: "Mirai Team",
     countDown: 3,

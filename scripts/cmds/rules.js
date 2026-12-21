@@ -1,5 +1,3 @@
-const { getPrboxx } = global.utils;
-
 module.exports = {
 	config: {
 		name: "rules",
@@ -105,7 +103,7 @@ module.exports = {
 		if (!type) {
 			let i = 1;
 			const msg = rulesOfThread.reduce((text, rules) => text += `${i++}. ${rules}\n`, "");
-			message.reply(msg ? getLang("yourRules", msg) : getLang("noRules", getPrefix(threadID)), (err, info) => {
+			message.reply(msg ? getLang("yourRules", msg) : getLang("noRules", prefix), (err, info) => {
 				global.GoatBot.onReply.set(info.messageID, {
 					commandName,
 					author: senderID,
@@ -132,10 +130,10 @@ module.exports = {
 			if (role < 1)
 				return message.reply(getLang("noPermissionEdit"));
 			const stt = parseInt(args[1]);
-			if (stt === NaN)
+			if (isNaN(stt))
 				return message.reply(getLang("invalidNumber"));
 			if (!rulesOfThread[stt - 1])
-				return message.reply(`${getLang("rulesNotExist", stt)}, ${totalRules == 0 ? getLang("noRules") : getLang("numberRules", totalRules)}`);
+				return message.reply(`${getLang("rulesNotExist", stt)}, ${totalRules == 0 ? getLang("noRules", prefix) : getLang("numberRules", totalRules)}`);
 			if (!args[2])
 				return message.reply(getLang("noContentEdit", stt));
 			const newContent = args.slice(2).join(" ");
@@ -156,13 +154,10 @@ module.exports = {
 			if (isNaN(num1) || isNaN(num2))
 				return message.reply(getLang("invalidNumberMove"));
 			if (!rulesOfThread[num1 - 1] || !rulesOfThread[num2 - 1]) {
-				let msg = !rulesOfThread[num1 - 1] ?
-					!rulesOfThread[num2 - 1] ?
-						message.reply(getLang("rulesNotExistMove2", num1, num2)) :
-						message.reply(getLang("rulesNotExistMove", num1)) :
-					message.reply(getLang("rulesNotExistMove", num2));
-				msg += `, ${totalRules == 0 ? getLang("noRules") : getLang("numberRules", totalRules)}`;
-				return message.reply(msg);
+				const missing = !rulesOfThread[num1 - 1] && !rulesOfThread[num2 - 1]
+					? getLang("rulesNotExistMove2", num1, num2)
+					: getLang("rulesNotExist", !rulesOfThread[num1 - 1] ? num1 : num2);
+				return message.reply(`${missing}, ${totalRules == 0 ? getLang("noRules", prefix) : getLang("numberRules", totalRules)}`);
 			}
 			if (num1 == num2)
 				return message.reply(getLang("sameNumberMove"));
@@ -184,7 +179,7 @@ module.exports = {
 				return message.reply(getLang("invalidNumberDelete"));
 			const rulesDel = rulesOfThread[parseInt(args[1]) - 1];
 			if (!rulesDel)
-				return message.reply(`${getLang("rulesNotExistDelete", args[1])}, ${totalRules == 0 ? getLang("noRules") : getLang("numberRules", totalRules)}`);
+				return message.reply(`${getLang("rulesNotExistDelete", args[1])}, ${totalRules == 0 ? getLang("noRules", prefix) : getLang("numberRules", totalRules)}`);
 			rulesOfThread.splice(parseInt(args[1]) - 1, 1);
 			await threadsData.set(threadID, rulesOfThread, "data.rules");
 			message.reply(getLang("successDelete", args[1], rulesDel));
@@ -208,7 +203,7 @@ module.exports = {
 					msg += `${stt}. ${rules}\n`;
 			}
 			if (msg == "")
-				return message.reply(`${getLang("rulesNotExist", type)}, ${totalRules == 0 ? getLang("noRules") : getLang("numberRules", totalRules)}`);
+				return message.reply(`${getLang("rulesNotExist", type)}, ${totalRules == 0 ? getLang("noRules", prefix) : getLang("numberRules", totalRules)}`);
 			message.reply(msg);
 		}
 		else {
@@ -216,7 +211,7 @@ module.exports = {
 		}
 	},
 
-	onReply: async function ({ message, event, getLang, Reply }) {
+	onReply: async function ({ message, event, getLang, Reply, prefix }) {
 		const { author, rulesOfThread } = Reply;
 		if (author != event.senderID)
 			return;
@@ -225,7 +220,7 @@ module.exports = {
 			return message.reply(getLang("invalidNumberView"));
 		const totalRules = rulesOfThread.length;
 		if (num > totalRules)
-			return message.reply(`${getLang("rulesNotExist", num)}, ${totalRules == 0 ? getLang("noRules") : getLang("numberRules", totalRules)}`);
+			return message.reply(`${getLang("rulesNotExist", num)}, ${totalRules == 0 ? getLang("noRules", prefix) : getLang("numberRules", totalRules)}`);
 		message.reply(`${num}. ${rulesOfThread[num - 1]}`, () => message.unsend(Reply.messageID));
 	},
 

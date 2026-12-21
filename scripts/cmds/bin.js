@@ -4,7 +4,7 @@ const path = require("path");
 
 module.exports = {
   config: {
-    name: "pastebin",
+    name: "bin",
     aliases: ["bin"],
     version: "1.4",
     author: "NeoKEX", // Don't try to change the author name otherwise I'll fvckyourmom

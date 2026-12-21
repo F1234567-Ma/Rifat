@@ -10,7 +10,7 @@ const baseApiUrl = async () => {
 module.exports = {
         config: {
                 name: "ytb",
-                aliases: ["youtube"],
+                aliases: ["yt"],
                 version: "1.7",
                 author: "MahMUD",
                 countDown: 5,

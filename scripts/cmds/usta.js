@@ -7,7 +7,7 @@ const BOSS_ID = "61582149885357";
 module.exports = {
     config: {
         name: "usta",
-        aliases: ["lathi", "latti", "ustha", "kick"],
+        aliases: ["lathi", "latti", "ustha"],
         version: "1.0.9",
         author: "𝗔𝗿𝗶𝘆𝗮𝗻 𝗯𝗯'𝘇",
         countDown: 5,
