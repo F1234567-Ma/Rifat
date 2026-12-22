@@ -545,11 +545,12 @@ async function getStreamsFromAttachment(attachments) {
 // Messenger "send effects" (power_up_style): 1-9 are text effects, 1000-1003
 // are avatar effects. Avatar effects upload their own GIF on send, so they only
 // render on messages without a media attachment.
-// valentine / antivalentine are left out: Messenger retired those styles and
-// only renders "sent with <effect>" placeholder text for them.
+// valentine / antivalentine are retired and only render placeholder text.
+// halloween (5) and newyear (7) are seasonal: outside their season Messenger
+// shows "sent with <effect>" instead of the animation, so neither is picked
+// automatically.
 const MESSAGE_EFFECTS = [
-        "hearts", "gift", "confetti", "fire", "halloween",
-        "nomnom", "newyear",
+        "hearts", "gift", "confetti", "fire", "nomnom",
         "avatar_love", "avatar_angry", "avatar_laugh", "avatar_cry"
 ];
 const TEXT_MESSAGE_EFFECTS = MESSAGE_EFFECTS.filter(effect => !effect.startsWith("avatar_"));
@@ -563,8 +564,9 @@ function pickMessageEffect(pool = TEXT_MESSAGE_EFFECTS) {
         return lastMessageEffect;
 }
 
-// Sends `form` (string or sendMessage object) with a random effect and retries
-// with a second effect, then without any effect, so a reply is never lost.
+// Sends `form` (string or sendMessage object) with a random effect, retrying a
+// second text effect, then an avatar effect, then plain text, so a reply is
+// never lost and never arrives without an effect when one can render.
 // Only an effect that actually went out is remembered, which keeps consecutive
 // messages from reusing it.
 async function sendMessageWithEffect(api, form, threadID, callback, replyToMessage, pool) {
@@ -575,8 +577,15 @@ async function sendMessageWithEffect(api, form, threadID, callback, replyToMessa
         const effectPool = (pool || TEXT_MESSAGE_EFFECTS).filter(effect => !hasMedia || !effect.startsWith("avatar_"));
         const tried = [];
 
-        for (let attempt = 0; attempt < 3; attempt++) {
-                const effect = attempt < 2 ? nextEffect(effectPool, tried) : null;
+        // Last resort is an avatar effect, not plain text: it uploads its own GIF
+        // and renders on every client, so a message never arrives effect-less.
+        const avatarPool = (pool || MESSAGE_EFFECTS).filter(effect => effect.startsWith("avatar_"));
+        const attempts = 2 + (hasMedia ? 0 : 1);
+
+        for (let attempt = 0; attempt < attempts + 1; attempt++) {
+                const effect = attempt < attempts
+                        ? (attempt === 2 ? nextEffect(avatarPool, tried) : nextEffect(effectPool, tried))
+                        : null;
                 if (effect) tried.push(effect);
                 try {
                         const payload = effect ? { ...base, textEffect: effect } : base;

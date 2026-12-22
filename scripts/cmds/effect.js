@@ -9,12 +9,13 @@ const EFFECTS = {
   gift: { id: 2, emoji: "🎁" },
   confetti: { id: 3, emoji: "🎉" },
   fire: { id: 4, emoji: "🔥" },
-  halloween: { id: 5, emoji: "🎃" },
+  halloween: { id: 5, emoji: "🎃", seasonal: true },
   nomnom: { id: 6, emoji: "🍫" },
-  newyear: { id: 7, emoji: "🎆" },
+  newyear: { id: 7, emoji: "🎆", seasonal: true },
   // Messenger retired both Valentine styles: it accepts the ids but renders
   // "sent with <effect>" placeholder text, so they map to hearts and are kept
-  // out of every auto-pick pool.
+  // out of every auto-pick pool. halloween/newyear only animate in their season
+  // and show the same placeholder otherwise.
   valentine: { id: 1, emoji: "💘", retired: true },
   antivalentine: { id: 1, emoji: "💔", retired: true },
   avatar_love: { id: 1000, emoji: "😍", avatar: true },
@@ -38,7 +39,7 @@ const ALIASES = {
 const TEXT_KEYS = Object.keys(EFFECTS).filter(k => !EFFECTS[k].avatar && !EFFECTS[k].retired);
 const AVATAR_KEYS = Object.keys(EFFECTS).filter(k => EFFECTS[k].avatar);
 const ALL_KEYS = Object.keys(EFFECTS);
-const RANDOM_KEYS = ALL_KEYS.filter(k => !EFFECTS[k].retired);
+const RANDOM_KEYS = ALL_KEYS.filter(k => !EFFECTS[k].retired && !EFFECTS[k].seasonal);
 
 function normalize(raw) {
   const key = String(raw || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
@@ -63,7 +64,7 @@ function pickRandom() {
 function effectRows(keys, indent) {
   const rows = [];
   for (let i = 0; i < keys.length; i += 3) {
-    const row = keys.slice(i, i + 3).map(k => `${EFFECTS[k].emoji} ${k}`).join("  ");
+    const row = keys.slice(i, i + 3).map(k => `${EFFECTS[k].emoji} ${k}${EFFECTS[k].seasonal ? "*" : ""}`).join("  ");
     rows.push(indent + row);
   }
   return rows;
@@ -78,7 +79,9 @@ function usageCard(prefix) {
     "",
     `⚡ ${prefix}effect <name> <message>`,
     `💬 ${prefix}effect <name> (reply)`,
-    `🎲 ${prefix}effect random <message>`
+    `🎲 ${prefix}effect random <message>`,
+    "",
+    "* শুধু নিজের সিজনে দেখায়"
   ]);
 }
 
@@ -135,6 +138,7 @@ module.exports = {
     const isRandom = sub === "random";
     const effectKey = isRandom ? pickRandom() : normalize(args[0]);
     const retired = Boolean(effectKey && EFFECTS[effectKey].retired);
+    const seasonal = Boolean(effectKey && EFFECTS[effectKey].seasonal);
     const typed = args.slice(1).join(" ").trim();
     const repliedBody = messageReply && typeof messageReply.body === "string" ? messageReply.body.trim() : "";
 
@@ -171,6 +175,14 @@ module.exports = {
     for (const attempt of attempts) {
       try {
         await api.sendMessage(attempt, threadID, null, messageID);
+        if (seasonal) {
+          await message.reply(card("ℹ️", [
+            `⚠️ "${effectKey}" ইফেক্টটা শুধু নিজের সিজনে animate হয়`,
+            "",
+            "🗓️ এখন Messenger শুধু \"sent with\" লেখা দেখাবে",
+            "💕 hearts/gift/confetti/fire/nomnom সবসময় কাজ করে"
+          ]));
+        }
         if (retired) {
           await message.reply(card("ℹ️", [
             `⚠️ "${args[0]}" ইফেক্টটা Messenger বন্ধ করে দিয়েছে`,

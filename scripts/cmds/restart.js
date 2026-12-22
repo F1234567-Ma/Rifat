@@ -2,7 +2,8 @@ const fs = require("fs-extra");
 const os = require("os");
 const { card, stamp } = require("./assets/msgCard");
 
-const EFFECTS = ["hearts", "gift", "confetti", "fire", "halloween", "nomnom", "newyear"];
+// halloween/newyear are seasonal and only animate in their season.
+const EFFECTS = ["hearts", "gift", "confetti", "fire", "nomnom"];
 
 function pickEffect() {
   return EFFECTS[Math.floor(Math.random() * EFFECTS.length)];
