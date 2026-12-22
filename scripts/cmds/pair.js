@@ -34,14 +34,28 @@ module.exports = {
         return api.sendMessage("❌ No other members found to pair with!", event.threadID);
       }
       
-      const randomIndex = Math.floor(Math.random() * filteredParticipants.length);
-      const matchID = filteredParticipants[randomIndex];
-      
       const senderInfo = await api.getUserInfo(event.senderID);
+      const senderGender = genderOf(senderInfo[event.senderID]);
+
+      // Opposite gender only: a boy pairs with a girl and vice versa. Members
+      // whose gender Facebook hides are the fallback, so the command still works.
+      const candidates = await pickCandidates(api, filteredParticipants, senderGender);
+      if (!candidates.length) {
+        return api.sendMessage(
+          senderGender === "male"
+            ? "❌ এই গ্রুপে কোনো মেয়ে মেম্বার পাওয়া যায়নি!"
+            : "❌ এই গ্রুপে কোনো ছেলে মেম্বার পাওয়া যায়নি!",
+          event.threadID,
+          event.messageID
+        );
+      }
+
+      const matchID = candidates[Math.floor(Math.random() * candidates.length)];
       const matchInfo = await api.getUserInfo(matchID);
-      
+
       const senderName = senderInfo[event.senderID].name;
       const matchName = matchInfo[matchID].name;
+      const matchGender = genderOf(matchInfo[matchID]);
       
       const lovePercent = Math.floor(Math.random() * 31) + 70;
       
@@ -350,14 +364,14 @@ module.exports = {
       fs.writeFileSync(imagePath, buffer);
       
       const message = `🌸 𝗠𝗮𝘁𝗰𝗵𝗺𝗮𝗸𝗶𝗻𝗴 𝗖𝗼𝗺𝗽𝗹𝗲𝘁𝗲 🌸\n\n` +
-                     `💝 ${senderName}\n` +
-                     `💙 ${matchName}\n\n` +
+                     `${genderEmoji(senderGender)} ${senderName}\n` +
+                     `${genderEmoji(matchGender)} ${matchName}\n\n` +
                      `😘 ${lovePercent}%`;
       
       await api.sendMessage({
         body: message,
         attachment: fs.createReadStream(imagePath)
-      }, event.threadID);
+      }, event.threadID, event.messageID);
       
       fs.unlinkSync(imagePath);
       
@@ -367,6 +381,40 @@ module.exports = {
     }
   }
 };
+
+function genderOf(info) {
+    if (!info) return null;
+    const raw = info.gender;
+    if (raw === 1 || raw === "1") return "male";
+    if (raw === 2 || raw === "2") return "female";
+    const text = String(raw || "").trim().toLowerCase();
+    if (text === "male" || text === "m" || text === "boy") return "male";
+    if (text === "female" || text === "f" || text === "girl") return "female";
+    return null;
+}
+
+function genderEmoji(gender) {
+    return gender === "male" ? "👦" : gender === "female" ? "👧" : "💙";
+}
+
+// Known opposite-gender members win; hidden-gender members are the fallback so
+// the command keeps working where Facebook withholds the field.
+async function pickCandidates(api, ids, senderGender) {
+    if (!senderGender) return ids;
+    const opposite = senderGender === "male" ? "female" : "male";
+
+    let info = {};
+    try {
+        info = await api.getUserInfo(ids);
+    } catch (err) {
+        console.error("[pair.js - getUserInfo]", err && err.message ? err.message : err);
+        return ids;
+    }
+
+    const known = ids.filter(id => genderOf(info[id]) === opposite);
+    if (known.length) return known;
+    return ids.filter(id => genderOf(info[id]) === null);
+}
 
 async function loadAvatar(uid) {
     try {
