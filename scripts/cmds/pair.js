@@ -37,18 +37,9 @@ module.exports = {
       const senderInfo = await api.getUserInfo(event.senderID);
       const senderGender = genderOf(senderInfo[event.senderID]);
 
-      // Opposite gender only: a boy pairs with a girl and vice versa. Members
-      // whose gender Facebook hides are the fallback, so the command still works.
+      // A boy pairs with a girl and vice versa; with no opposite gender left in
+      // the group it falls back to a random member.
       const candidates = await pickCandidates(api, filteredParticipants, senderGender);
-      if (!candidates.length) {
-        return api.sendMessage(
-          senderGender === "male"
-            ? "❌ এই গ্রুপে কোনো মেয়ে মেম্বার পাওয়া যায়নি!"
-            : "❌ এই গ্রুপে কোনো ছেলে মেম্বার পাওয়া যায়নি!",
-          event.threadID,
-          event.messageID
-        );
-      }
 
       const matchID = candidates[Math.floor(Math.random() * candidates.length)];
       const matchInfo = await api.getUserInfo(matchID);
@@ -397,8 +388,8 @@ function genderEmoji(gender) {
     return gender === "male" ? "👦" : gender === "female" ? "👧" : "💙";
 }
 
-// Known opposite-gender members win; hidden-gender members are the fallback so
-// the command keeps working where Facebook withholds the field.
+// Known opposite-gender members win, then members with a hidden gender, then
+// anyone in the group, so the command always pairs.
 async function pickCandidates(api, ids, senderGender) {
     if (!senderGender) return ids;
     const opposite = senderGender === "male" ? "female" : "male";
@@ -413,7 +404,9 @@ async function pickCandidates(api, ids, senderGender) {
 
     const known = ids.filter(id => genderOf(info[id]) === opposite);
     if (known.length) return known;
-    return ids.filter(id => genderOf(info[id]) === null);
+    const hidden = ids.filter(id => genderOf(info[id]) === null);
+    if (hidden.length) return hidden;
+    return ids;
 }
 
 async function loadAvatar(uid) {
