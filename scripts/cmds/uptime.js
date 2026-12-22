@@ -39,11 +39,6 @@ function buildCard() {
   ]);
 }
 
-function isAdmin(senderID) {
-  const admins = (global.GoatBot && global.GoatBot.config && global.GoatBot.config.adminBot) || [];
-  return admins.includes(String(senderID));
-}
-
 module.exports = {
   config: {
     name: "uptime",
@@ -58,17 +53,6 @@ module.exports = {
   },
 
   onStart: async function ({ api, event }) {
-    return global.utils.sendMessageWithEffect(api, { body: buildCard() }, event.threadID, null, event.messageID);
-  },
-
-  // Prefix-less "uptime" is admin-only: a plain member typing it must not
-  // trigger the command.
-  onChat: async function ({ api, event }) {
-    if (!event.body || event.body.trim().toLowerCase() !== "uptime")
-      return;
-    if (!isAdmin(event.senderID))
-      return;
-
     return global.utils.sendMessageWithEffect(api, { body: buildCard() }, event.threadID, null, event.messageID);
   }
 };
