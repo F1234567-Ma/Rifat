@@ -2,6 +2,11 @@ const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
 
+function isAdmin(senderID) {
+  const admins = (global.GoatBot.config && global.GoatBot.config.adminBot) || [];
+  return admins.map(String).includes(String(senderID));
+}
+
 module.exports = {
   config: {
     name: "tiktok2",
@@ -11,19 +16,25 @@ module.exports = {
     role: 0,
     shortDescription: "Random TikTok video",
     longDescription: "Send random TikTok video",
-    category: "media",
-    usePrefix: false
+    category: "media"
   },
 
   onStart: async function ({ message, args }) {
     return this.run({ message, args });
   },
 
-  onChat: async function ({ message, args, event }) {
-    const body = (event.body || "").toLowerCase();
-    if (!body.startsWith("tt ") && !body.startsWith("tiktok ")) return;
-    args = body.split(" ").slice(1);
-    return this.run({ message, args });
+  // Prefix-less use is for bot admins only; everyone else must type the prefix.
+  // When config.noPrefix is on, the handler already routes admin messages to
+  // onStart, so replying here too would send two answers.
+  onChat: async function ({ message, event }) {
+    if (!event.body) return;
+    if (global.GoatBot.config.noPrefix?.enable === true) return;
+    if (!isAdmin(event.senderID)) return;
+
+    const match = event.body.trim().match(/^(?:tt|tiktok)\s+(.+)$/i);
+    if (!match) return;
+
+    return this.run({ message, args: match[1].trim().split(/\s+/) });
   },
 
   run: async function ({ message, args }) {
