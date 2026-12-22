@@ -2,7 +2,7 @@ const fs = require("fs-extra");
 const os = require("os");
 const { card, stamp } = require("./assets/msgCard");
 
-const EFFECTS = ["hearts", "gift", "confetti", "fire", "newyear", "valentine", "avatar_love", "avatar_laugh"];
+const EFFECTS = ["hearts", "gift", "confetti", "fire", "halloween", "nomnom", "newyear"];
 
 function pickEffect() {
   return EFFECTS[Math.floor(Math.random() * EFFECTS.length)];

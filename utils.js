@@ -545,9 +545,11 @@ async function getStreamsFromAttachment(attachments) {
 // Messenger "send effects" (power_up_style): 1-9 are text effects, 1000-1003
 // are avatar effects. Avatar effects upload their own GIF on send, so they only
 // render on messages without a media attachment.
+// valentine / antivalentine are left out: Messenger retired those styles and
+// only renders "sent with <effect>" placeholder text for them.
 const MESSAGE_EFFECTS = [
         "hearts", "gift", "confetti", "fire", "halloween",
-        "nomnom", "newyear", "valentine", "antivalentine",
+        "nomnom", "newyear",
         "avatar_love", "avatar_angry", "avatar_laugh", "avatar_cry"
 ];
 const TEXT_MESSAGE_EFFECTS = MESSAGE_EFFECTS.filter(effect => !effect.startsWith("avatar_"));

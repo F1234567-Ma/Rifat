@@ -58,16 +58,28 @@ function pickEffect(msg) {
 // `power_up_style` is an int64 enum: the web client serialises it as a JSON
 // number and Messenger.TS assigns the numeric value. A quoted string ("1000")
 // is ignored server-side, so always coerce to Number.
+// Messenger retired the two Valentine styles: the server still accepts ids 8
+// and 9 but renders "sent with <effect>" placeholder text instead of the
+// animation, so they are remapped to the hearts style that still renders.
+var RETIRED_EFFECTS = { 8: 1, 9: 1 };
+
 function resolveEffect(effect) {
     if (effect === null || effect === undefined) return null;
     var str = typeof effect === "number" ? String(effect) : String(effect).trim();
     if (!str) return null;
     // Accept "New Year", "new-year" and "new_year" alike.
     var key = str.toLowerCase().replace(/[\s-]+/g, "_");
-    if (AVATAR_EFFECTS[key]) return Number(AVATAR_EFFECTS[key]);
-    if (TEXT_EFFECTS[key]) return Number(TEXT_EFFECTS[key]);
-    if (/^\d+$/.test(str)) return Number(str);
-    return null;
+    var id;
+    if (AVATAR_EFFECTS[key]) id = Number(AVATAR_EFFECTS[key]);
+    else if (TEXT_EFFECTS[key]) id = Number(TEXT_EFFECTS[key]);
+    else if (/^\d+$/.test(str)) id = Number(str);
+    else return null;
+
+    if (RETIRED_EFFECTS[id]) {
+        logger.warn("sendMessage", "effect " + id + " is retired by Messenger, using hearts instead");
+        return RETIRED_EFFECTS[id];
+    }
+    return id;
 }
 
 function toEmojiSize(size) {

@@ -24,32 +24,39 @@ const avatarEffect = require("../../utils/avatarEffect");
 // Effects ride on the single Lightspeed `power_up_style` field (a
 // `MessagePowerUp` enum id). See socket/sendMessage.js for the id table.
 const TEXT_EFFECTS = {
-  hearts: "1", heart: "1", love: "1",
+  hearts: "1", heart: "1", love: "1", like: "1",
   gift: "2", present: "2", box: "2", giftbox: "2",
   confetti: "3", party: "3", celebrate: "3", celebration: "3",
   fire: "4", flame: "4", hot: "4",
   halloween: "5",
-  nomnom: "6", nom_nom: "6", nom_nom_dash: "6",
+  nomnom: "6", nom_nom: "6", nom_nom_dash: "6", nom: "6", chocolate: "6",
   newyear: "7", newyears: "7", new_years: "7",
   valentine: "8", valentines: "8", valentines_day: "8",
-  antivalentines: "9", anti_valentines: "9"
+  antivalentine: "9", antivalentines: "9", anti_valentine: "9", anti_valentines: "9",
+  broken_heart: "9"
 };
 const AVATAR_EFFECTS = {
-  avatar_love: "1000",
-  avatar_angry: "1001", avatar_anger: "1001",
-  avatar_laugh: "1002",
-  avatar_cry: "1003"
+  avatar_love: "1000", avatar_heart: "1000",
+  avatar_angry: "1001", avatar_anger: "1001", angry: "1001",
+  avatar_laugh: "1002", laugh: "1002",
+  avatar_cry: "1003", cry: "1003"
 };
+
+// Messenger retired the two Valentine styles: ids 8 and 9 are accepted by the
+// server but render as "sent with <effect>" placeholder text, not an animation.
+const RETIRED_EFFECTS = { 8: 1, 9: 1 };
 
 function resolveEffect(effect) {
   if (effect === null || effect === undefined) return null;
   const str = typeof effect === "number" ? String(effect) : String(effect).trim();
   if (!str) return null;
-  const key = str.toLowerCase();
-  if (AVATAR_EFFECTS[key]) return Number(AVATAR_EFFECTS[key]);
-  if (TEXT_EFFECTS[key]) return Number(TEXT_EFFECTS[key]);
-  if (/^\d+$/.test(str)) return Number(str);
-  return null;
+  const key = str.toLowerCase().replace(/[\s-]+/g, "_");
+  let id = null;
+  if (AVATAR_EFFECTS[key]) id = Number(AVATAR_EFFECTS[key]);
+  else if (TEXT_EFFECTS[key]) id = Number(TEXT_EFFECTS[key]);
+  else if (/^\d+$/.test(str)) id = Number(str);
+  if (id === null) return null;
+  return RETIRED_EFFECTS[id] || id;
 }
 
 module.exports = function (defaultFuncs, api, ctx) {

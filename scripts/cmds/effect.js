@@ -12,8 +12,11 @@ const EFFECTS = {
   halloween: { id: 5, emoji: "🎃" },
   nomnom: { id: 6, emoji: "🍫" },
   newyear: { id: 7, emoji: "🎆" },
-  valentine: { id: 8, emoji: "💘" },
-  antivalentine: { id: 9, emoji: "💔" },
+  // Messenger retired both Valentine styles: it accepts the ids but renders
+  // "sent with <effect>" placeholder text, so they map to hearts and are kept
+  // out of every auto-pick pool.
+  valentine: { id: 1, emoji: "💘", retired: true },
+  antivalentine: { id: 1, emoji: "💔", retired: true },
   avatar_love: { id: 1000, emoji: "😍", avatar: true },
   avatar_angry: { id: 1001, emoji: "😡", avatar: true },
   avatar_laugh: { id: 1002, emoji: "😂", avatar: true },
@@ -32,9 +35,10 @@ const ALIASES = {
   angry: "avatar_angry", laugh: "avatar_laugh", cry: "avatar_cry"
 };
 
-const TEXT_KEYS = Object.keys(EFFECTS).filter(k => !EFFECTS[k].avatar);
+const TEXT_KEYS = Object.keys(EFFECTS).filter(k => !EFFECTS[k].avatar && !EFFECTS[k].retired);
 const AVATAR_KEYS = Object.keys(EFFECTS).filter(k => EFFECTS[k].avatar);
 const ALL_KEYS = Object.keys(EFFECTS);
+const RANDOM_KEYS = ALL_KEYS.filter(k => !EFFECTS[k].retired);
 
 function normalize(raw) {
   const key = String(raw || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
@@ -50,7 +54,7 @@ function normalize(raw) {
 
 let lastRandom = null;
 function pickRandom() {
-  const pool = ALL_KEYS.filter(k => k !== lastRandom);
+  const pool = RANDOM_KEYS.filter(k => k !== lastRandom);
   lastRandom = pool[Math.floor(Math.random() * pool.length)];
   return lastRandom;
 }
@@ -130,6 +134,7 @@ module.exports = {
 
     const isRandom = sub === "random";
     const effectKey = isRandom ? pickRandom() : normalize(args[0]);
+    const retired = Boolean(effectKey && EFFECTS[effectKey].retired);
     const typed = args.slice(1).join(" ").trim();
     const repliedBody = messageReply && typeof messageReply.body === "string" ? messageReply.body.trim() : "";
 
@@ -166,6 +171,14 @@ module.exports = {
     for (const attempt of attempts) {
       try {
         await api.sendMessage(attempt, threadID, null, messageID);
+        if (retired) {
+          await message.reply(card("ℹ️", [
+            `⚠️ "${args[0]}" ইফেক্টটা Messenger বন্ধ করে দিয়েছে`,
+            "",
+            "💕 তাই hearts ইফেক্ট দিয়ে পাঠানো হলো",
+            `📋 ${pn}effect list`
+          ]));
+        }
         return;
       } catch (err) {
         lastErr = err;
