@@ -15,30 +15,27 @@ function startedAt() {
 }
 
 function gb(bytes) {
-  return (bytes / 1024 / 1024 / 1024).toFixed(2);
+  return (bytes / 1024 / 1024 / 1024).toFixed(1);
 }
 
 function mb(bytes) {
   return Math.round(bytes / 1024 / 1024);
 }
 
+// Kept short on purpose: Messenger drops the effect on very long bodies, and a
+// short card is what makes the animation show up.
 function buildCard() {
   const { d, h, m, s } = splitUptime(process.uptime());
   const mem = process.memoryUsage();
   const commandCount = global.GoatBot && global.GoatBot.commands ? global.GoatBot.commands.size : 0;
 
   return card("⏱", [
-    "🟢 Status    : Online & Running",
-    `⌛ Uptime    : ${d}d ${h}h ${m}m ${s}s`,
-    `📅 Started   : ${startedAt()}`,
+    `🟢 Online  • ${d}d ${h}h ${m}m ${s}s`,
+    `📅 Since   • ${startedAt()}`,
     "",
-    `💻 Platform  : ${os.platform()} ${os.arch()}`,
-    `🧠 Heap      : ${mb(mem.heapUsed)} / ${mb(mem.heapTotal)} MB`,
-    `🗄 RAM       : ${gb(os.freemem())} / ${gb(os.totalmem())} GB free`,
-    `⚙️ CPU       : ${os.cpus().length} cores • load ${os.loadavg()[0].toFixed(2)}`,
-    "",
-    `🟩 Node      : ${process.version}`,
-    `📦 Commands  : ${commandCount}`
+    `💻 ${os.platform()} ${os.arch()} • ${os.cpus().length} cores`,
+    `🧠 ${mb(mem.heapUsed)}/${mb(mem.heapTotal)} MB • 🗄 ${gb(os.freemem())} GB free`,
+    `🟩 Node ${process.version} • 📦 ${commandCount} cmds`
   ]);
 }
 
@@ -50,7 +47,7 @@ function isAdmin(senderID) {
 module.exports = {
   config: {
     name: "uptime",
-    version: "3.1",
+    version: "3.2",
     author: "RS RIFAT",
     countDown: 5,
     role: 0,
