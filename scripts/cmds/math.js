@@ -1,4 +1,4 @@
-// Wallet: the same usersData.money that `balance` shows and `addmoney` tops up.
+// Wallet: the same usersData.money that `balance` shows and `money add` tops up.
 async function getBalance(usersData, userID) {
   const data = await usersData.get(userID);
   const money = Number(data && data.money);

@@ -3,7 +3,7 @@ const path = __dirname + "/cache/autoseen.json";
 
 // যদি ফাইল না থাকে, বানানো হবে
 if (!fs.existsSync(path)) {
-  fs.writeFileSync(path, JSON.stringify({ status: true }, null, 2));
+  fs.writeFileSync(path, JSON.stringify({ status: false }, null, 2));
 }
 
 module.exports = {
