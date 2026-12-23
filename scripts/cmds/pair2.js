@@ -7,7 +7,7 @@ module.exports = {
   config: {
     name: "pair2",
     author: "ariyan fixed by asif",
-    category: "love",
+    category: "fun",
   },
 
   onStart: async function ({ api, event, usersData }) {

@@ -8,7 +8,7 @@ module.exports = {
     role: 2,
     author: "𝐌𝐀𝐌𝐔𝐍",
     description: "18+ VIDEO SEND",
-    category: "adult",
+    category: "18+",
     usages: "prefix hot",
     cooldowns: 5
   },

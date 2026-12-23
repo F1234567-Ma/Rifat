@@ -10,7 +10,7 @@ module.exports = {
     role: 0,
     shortDescription: "Beautiful happy birthday wish",
     longDescription: "Generate a premium style birthday wish card with avatar",
-    category: "birthday",
+    category: "fun",
     guide: {
       en: "{pn} @tag"
     }

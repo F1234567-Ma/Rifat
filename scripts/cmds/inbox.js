@@ -9,7 +9,7 @@ module.exports = {
 			vi: "Gửi tin nhắn trực tiếp đến hộp thư (inbox) của bạn.",
 			en: "Sends a direct message to your inbox/DM."
 		},
-		category: "utility",
+		category: "tools",
 		guide: {
 			vi: "   {pn} <tin nhắn>: Gửi tin nhắn đến hộp thư riêng của bạn (hỗ trợ E2EE).",
 			en: "   {pn} <message>: Sends a message to your private inbox/DM (supports E2EE)."

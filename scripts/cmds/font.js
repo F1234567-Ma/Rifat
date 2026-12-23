@@ -4,7 +4,7 @@ module.exports = {
     version: "6.3.0",
     author: "RS RIFAT",
     role: 0,
-    category: "utility",
+    category: "tools",
     description: "Clean font system"
   },
 

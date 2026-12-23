@@ -13,7 +13,7 @@ module.exports = {
     description: {
       en: "Fetch full info like IP, SSL, Server, Response, Country from any website"
     },
-    category: "ai",
+    category: "tools",
     guide: { en: "{p}webinfo <url>\nExample: {p}webinfo https://google.com" }
   },
 

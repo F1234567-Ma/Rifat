@@ -60,7 +60,7 @@ module.exports = {
     countDown: 5,
     role: 0,
     description: "Change or check bot prefix in your chat or globally group",
-    category: "config",
+    category: "system",
     guide: {
       en: "   {pn} <new prefix>: change prefix in your chat\n"
         + "   Example: {pn} #\n"

@@ -11,7 +11,7 @@ module.exports = {
     role: 0,
     shortDescription: "Random Anime Video",
     longDescription: "random anime videos.",
-    category: "media",
+    category: "anime",
     guide: { en: "{p}anime" }
   },
 

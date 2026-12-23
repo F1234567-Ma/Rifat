@@ -15,7 +15,7 @@ const config = {
   author: "rX",
   role: 0,
   description: "Generate AI video using your own prompt",
-  category: "fun",
+  category: "ai",
   guide:
     "gen -m <prompt> — reply/mention someone, merges both your pics (default if no flag)\n" +
     "gen -s <prompt> — reply/mention someone, uses only their pic (or yours if no target)\n" +

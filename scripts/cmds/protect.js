@@ -5,7 +5,7 @@ module.exports = {
     author: "MOHAMMAD AKASH",
     role: 2,
     shortDescription: "Lock group name, nickname, theme, emoji",
-    category: "group",
+    category: "admin",
     guide: "{pn} on/off"
   },
 

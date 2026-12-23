@@ -9,7 +9,7 @@ module.exports = {
     role: 2,
     shortDescription: "Manage all joined groups",
     longDescription: "List all groups and reply to Ban, Unban, Delete data, or remove the bot",
-    category: "box chat",
+    category: "group",
     usages: "[page number/all]",
   },
 

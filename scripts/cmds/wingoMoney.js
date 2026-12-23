@@ -5,7 +5,7 @@ module.exports = {
     version: "1.8.0",
     author: "Rahat Mahmud | Azadx69x",
     role: 0,
-    category: "game",
+    category: "economy",
     shortDescription: "Wingo betting game",
     usages: "wg daily | wg bet <amount> <red/green/big/small> | wg leaderboard"
   },

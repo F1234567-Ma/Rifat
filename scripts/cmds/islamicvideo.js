@@ -10,7 +10,7 @@ module.exports = {
     author: "NC-AZAD",
     role: 0,
     shortDescription: "Send a random Islamic video",
-    category: "Islamic",
+    category: "media",
     guide: { en: "{pn}" }
   },
 

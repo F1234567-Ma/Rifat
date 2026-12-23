@@ -10,7 +10,7 @@ module.exports = {
     author: "RS.RIFAT",
     countDown: 5,
     role: 0,
-    category: "editing",
+    category: "image",
     guide: {
       en: "{p}art (reply to an image)"
     }

@@ -13,7 +13,7 @@ module.exports = {
     description: {
       en: "Comment on the board"
     },
-    category: "Memes",
+    category: "fun",
     guide: {
       en: "{p}yes [text]"
     }

@@ -12,7 +12,7 @@ module.exports = {
                         en: "Search and play any song as an audio file",
                         vi: "Tìm kiếm và phát bất kỳ bài hát nào dưới dạng tệp âm thanh"
                 },
-                category: "music",
+                category: "media",
                 guide: {
                         bn: '   {pn} <গানের নাম>: গানটি শুনতে নাম লিখুন',
                         en: '   {pn} <song name>: Enter song name to play',

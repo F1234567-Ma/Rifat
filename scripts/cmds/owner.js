@@ -9,7 +9,7 @@ module.exports = {
     author: "Mᴏʜᴀᴍᴍᴀᴅ Aᴋᴀsʜ",
     role: 0,
     shortDescription: "Owner info",
-    category: "Information",
+    category: "info",
     guide: {
       en: "owner"
     }

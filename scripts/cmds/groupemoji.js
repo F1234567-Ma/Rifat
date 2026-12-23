@@ -5,7 +5,7 @@ module.exports = {
     author: "RS.RIFAT",
     countDown: 5,
     role: 0,
-    category: "box",
+    category: "group",
     guide: {
       en: "{p}groupemoji [emoji]"
     }

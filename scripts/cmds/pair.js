@@ -9,7 +9,7 @@ module.exports = {
     author: "Azadx69x",
     version: "0.0.7",
     role: 0,
-    category: "love",
+    category: "fun",
     shortDescription: {
       en: "💘 Find your perfect match"
     },

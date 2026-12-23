@@ -15,7 +15,7 @@ module.exports = {
                         en: "Enhance or restore image quality to 4K using AI",
                         vi: "Nâng cao chất lượng hình ảnh lên 4K bằng AI"
                 },
-                category: "tools",
+                category: "image",
                 guide: {
                         bn: '   {pn} [url]: ছবির লিংকের মাধ্যমে HD করুন\n   অথবা ছবির রিপ্লাইয়ে {pn} লিখুন',
                         en: '   {pn} [url]: Upscale image via URL\n   Or reply to an image with {pn}',

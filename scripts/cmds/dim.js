@@ -30,7 +30,7 @@ module.exports = {
     version: '2.1',
     author: 'Meheraz',
     role: 0,
-    category: 'Tag Fun',
+    category: 'fun',
     shortDescription: 'Turn someone into dim meme',
     longDescription: 'Funny dim meme with avatar on egg head',
     guide: '{pn} @mention / reply'

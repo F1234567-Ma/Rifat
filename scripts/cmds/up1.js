@@ -11,7 +11,7 @@ module.exports = {
     author: "RS RIFAT",
     role: 0,
     shortDescription: "Uptime Dashboard",
-    category: "bot running timer",
+    category: "system",
     guide: "{pn}"
   },
 

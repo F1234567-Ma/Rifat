@@ -14,7 +14,7 @@ module.exports = {
     role: 0,
     shortDescription: { en: "Top Richest with Profile Pictures" },
     longDescription: { en: "Top 15 richest users with high-contrast text and profile pictures." },
-    category: "group",
+    category: "economy",
     guide: { en: "{pn}" }
   },
 

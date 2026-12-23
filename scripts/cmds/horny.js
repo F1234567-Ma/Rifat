@@ -9,7 +9,7 @@ module.exports = {
     version: "1.7",
     role: 0,
     author: "MahMUD",
-    category: "adult",
+    category: "18+",
     guide: {
       en: "Use {pn} to get a random horny video."
     }

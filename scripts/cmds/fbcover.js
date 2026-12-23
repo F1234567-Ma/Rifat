@@ -10,7 +10,7 @@ module.exports = {
     role: 0,
     shortDescription: "Facebook cover generate",
     longDescription: "Generate Facebook cover using API",
-    category: "AI",
+    category: "image",
     guide: {
       en: "{pn} v1/v2/v3 - name - title - address - email - phone - color"
     }

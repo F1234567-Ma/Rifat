@@ -12,7 +12,7 @@ module.exports = {
     countDown: 5,
     role: 0,
     description: "Overlay two users’ avatars on another NSFW image template (fun only)",
-    category: "fun",
+    category: "18+",
   },
 
   onStart: async function ({ message, event }) {

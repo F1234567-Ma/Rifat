@@ -9,7 +9,7 @@ module.exports = {
     countDown: 5,
     role: 0,
     shortDescription: { en: "Batslap image" },
-    category: "image",
+    category: "fun",
     guide: { en: "{pn} @tag | Reply to a message" }
   },
 

@@ -7,7 +7,7 @@ module.exports = {
     role: 0,
     shortDescription: "Change group emoji 😘",
     longDescription: "Messenger গ্রুপের ইমোজি (Quick Reaction) পরিবর্তন করো মাত্র এক কমান্ডে!",
-    category: "box chat",
+    category: "group",
     guide: "{pn} 😘"
   },
 

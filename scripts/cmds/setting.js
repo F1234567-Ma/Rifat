@@ -201,7 +201,7 @@ module.exports = {
 		role: 2,
 		shortDescription: "Bot settings",
 		longDescription: "Control every bot setting from chat, organized by category",
-		category: "admin",
+		category: "system",
 		guide: "{prefix}setting"
 	},
 

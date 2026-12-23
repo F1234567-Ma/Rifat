@@ -102,38 +102,86 @@ function fancyText(text) {
 }
 
 const emojiMap = {
-  '18+': '🔞',
-  info: '📚', information: 'ℹ️', system: '⚙️', bot: '🤖', admin: '👑', owner: '👁️',
-  group: '👥', fun: '🎮', entertainment: '🎭', game: '🎲', games: '🎮', media: '🎵',
-  music: '🎶', audio: '🎵', video: '🎬', utility: '🔧', tools: '🛠️', economy: '💰',
-  money: '💸', image: '🖼️', photo: '📸', education: '🎓', nsfw: '🔞', chat: '💬',
-  ai: '🤖', search: '🔍', security: '🛡️', misc: '📦', other: '🎭', love: '💖',
-  anime: '🇯🇵', art: '🎨', social: '📱', food: '🍕', sports: '⚽', islamic: '🕌',
-  weather: '🌤️', time: '🕒', study: '📖', business: '💼', technology: '💻',
-  default: '📁'
+  "18+": "🔞", system: "⚙️", admin: "👑", group: "👥", fun: "🎮", love: "💖",
+  economy: "💰", game: "🎲", image: "🖼️", media: "🎬", anime: "🇯🇵", ai: "🤖",
+  tools: "🛠️", info: "📚", owner: "👁️", facebook: "📘", other: "📦",
+  default: "📁"
 };
 
 function categoryEmoji(category) {
-  const cat = String(category).toLowerCase();
-  if (emojiMap[cat]) return emojiMap[cat];
-  for (const [key, emoji] of Object.entries(emojiMap)) {
-    if (key !== 'default' && (cat.includes(key) || key.includes(cat))) return emoji;
-  }
-  return emojiMap.default;
+  return emojiMap[normKey(category)] || emojiMap.default;
 }
 
-// Category er naam normalize kore (Admin / admin / ADMIN = ek-i category)
-// 18+ / 18 plus / NSFW / Adult shob ek-i "18+" category hoye jabe
+// Ek-i category er shob spelling ek jaygay ano: "18+", "𝟭𝟴+", "18 plus",
+// "NSFW", "Adult" sob "18+" hoy; "box chat"/"box"/"Group" sob "Group" hoy.
+const CATEGORIES = {
+  system: "System", admin: "Admin", group: "Group", fun: "Fun", love: "Love",
+  "18+": "18+", economy: "Economy", game: "Game", image: "Image", media: "Media",
+  anime: "Anime", ai: "AI", tools: "Tools", info: "Info", owner: "Owner",
+  facebook: "Facebook", other: "Other"
+};
+
+const CAT_ALIASES = {
+  "18": "18+", "18plus": "18+", "18+": "18+", adult: "18+", adults: "18+", nsfw: "18+",
+  porn: "18+", sex: "18+", xxx: "18+", hot: "18+",
+  box: "group", boxchat: "group", group: "group", groups: "group", gc: "group",
+  funny: "fun", entertainment: "fun", meme: "fun", memes: "fun", prank: "fun",
+  game: "game", games: "game", gaming: "game", rank: "game",
+  economy: "economy", money: "economy", finance: "economy", betting: "economy", bet: "economy",
+  image: "image", images: "image", img: "image", photo: "image", photos: "image",
+  picture: "image", pictures: "image", aiimage: "image", editimg: "image", imageedit: "image",
+  media: "media", medias: "media", music: "media", audio: "media", video: "media", download: "media",
+  anime: "anime", animes: "anime", manga: "anime",
+  ai: "ai", ais: "ai", gpt: "ai",
+  tools: "tools", tool: "tools", utility: "tools", utilities: "tools",
+  info: "info", information: "info", infos: "info", help: "info",
+  owner: "owner", owners: "owner",
+  admin: "admin", admins: "admin", moderation: "admin", protection: "admin",
+  system: "system", bot: "system", config: "system", settings: "system",
+  facebook: "facebook", fb: "facebook",
+  other: "other", others: "other", misc: "other", uncategorized: "other", categoryname: "other"
+};
+
+// Jei nam-i likha hok, canonical category name ferot dey
 function normKey(cat) {
-  const k = String(cat || "Uncategorized").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() || "uncategorized";
-  if (/(^|\s)18(\s|$)/.test(k) || k.includes("nsfw") || /^adults?$/.test(k) || k.includes("18plus")) return "18+";
-  return k;
+  const raw = String(cat || "").normalize("NFKC").toLowerCase();
+  const k = raw.replace(/[^\p{L}\p{N}]+/gu, "");
+  if (!k) return CATEGORIES.other;
+  if (CAT_ALIASES[k]) return CATEGORIES[CAT_ALIASES[k]];
+  if (/(^|\D)18(\D|$)/.test(raw) || k.includes("nsfw") || k.startsWith("adult") || k.includes("18plus"))
+    return CATEGORIES["18+"];
+  if (CATEGORIES[k]) return CATEGORIES[k];
+  for (const [alias, target] of Object.entries(CAT_ALIASES))
+    if (k.includes(alias)) return CATEGORIES[target];
+  return CATEGORIES.other;
 }
+
 function prettyName(key) {
-  if (key === "18+") return "18+";
-  return key.split(" ").map(w =>
-    (w.length <= 2) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)
-  ).join(" ");
+  return normKey(key);
+}
+
+// User jei nam likhse seta kono category er nam/i alias kina; na hole null
+// (unknown input ke "Other" dhore nile bhul category khule jay)
+function categoryFromInput(input) {
+  const raw = String(input || "").normalize("NFKC").toLowerCase();
+  const k = raw.replace(/[^\p{L}\p{N}]+/gu, "");
+  if (!k) return null;
+  if (CAT_ALIASES[k]) return CATEGORIES[CAT_ALIASES[k]];
+  if (CATEGORIES[k]) return CATEGORIES[k];
+  if (/(^|\D)18(\D|$)/.test(raw) || k.includes("nsfw") || k.startsWith("adult")) return CATEGORIES["18+"];
+  for (const [alias, target] of Object.entries(CAT_ALIASES))
+    if (alias.length > 3 && k.includes(alias)) return CATEGORIES[target];
+  return null;
+}
+
+// Exact, then alias, then unique prefix; ambiguous input resolves to nothing
+function resolveCategory(input, names) {
+  const canon = categoryFromInput(input);
+  if (canon && names.includes(canon)) return canon;
+  const lower = String(input || "").normalize("NFKC").toLowerCase().trim();
+  if (!lower) return null;
+  const prefix = names.filter(n => n.toLowerCase().startsWith(lower));
+  return prefix.length === 1 ? prefix[0] : null;
 }
 
 module.exports = {
@@ -147,7 +195,7 @@ module.exports = {
     description: {
       en: "📂 Show all categories or all commands of a category"
     },
-    category: "Info",
+    category: "info",
     guide: {
       en: "{pn}: show all categories\n{pn} <category name>: show all commands of that category\n{pn} <number>: select category by its number"
     }
@@ -190,13 +238,7 @@ module.exports = {
     if (/^\d+$/.test(input)) {
       found = sortedCategories[parseInt(input) - 1] || null;
     }
-    if (!found) {
-      const q = normKey(input);
-      found =
-        sortedCategories.find(c => normKey(c) === q) ||
-        sortedCategories.find(c => normKey(c).includes(q)) ||
-        null;
-    }
+    if (!found) found = resolveCategory(input, sortedCategories);
 
     if (!found) {
       return message.reply(
@@ -204,6 +246,7 @@ module.exports = {
 ┋➥ 🔍 𝗖𝗮𝘁𝗲𝗴𝗼𝗿𝘆: "${input}"
 ┋➥ 📌 𝗨𝘀𝗲: ${prefix}helpcategory
 ┋➥     𝗳𝗼𝗿 𝗮𝗹𝗹 𝗰𝗮𝘁𝗲𝗴𝗼𝗿𝗶𝗲𝘀
+┋➥ 🗂️ ${sortedCategories.join(", ")}
 ┕━━━━━━━━━━━━━━━━━━━━━◊`
       );
     }

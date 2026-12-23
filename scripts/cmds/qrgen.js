@@ -19,7 +19,7 @@ module.exports = {
     countDown: 5,
     role: 0,
     longDescription: "Generate a QR code from text, link, or any information.",
-    category: "utility",
+    category: "tools",
     guide: {
       en: "{pn} [text or link]"
     }

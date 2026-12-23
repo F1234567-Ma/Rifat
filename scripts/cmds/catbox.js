@@ -11,7 +11,7 @@ module.exports = {
     role: 0,
     shortDescription: "Upload media to Catbox",
     longDescription: "Reply to an image, video, or audio file to upload it to Catbox and get the link.",
-    category: "media",
+    category: "tools",
     guide: "[reply to image/video/audio]",
     cooldowns: 5
   },

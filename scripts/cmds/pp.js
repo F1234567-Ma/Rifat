@@ -11,7 +11,7 @@ module.exports = {
     role: 0,
     shortDescription: "View Facebook profile picture 📸",
     longDescription: "View profile picture of any user via reply, mention, link, or UID.",
-    category: "media",
+    category: "image",
     guide: {
       en: "{pn} [reply / @mention / profile link / UID]"
     }

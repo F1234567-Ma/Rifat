@@ -9,7 +9,7 @@ module.exports = {
     countDown: 5,
     role: 2,
     description: "Lock/unlock group to prevent members from sending messages",
-    category: "box chat"
+    category: "admin"
   },
 
   // কমান্ড হ্যান্ডলার

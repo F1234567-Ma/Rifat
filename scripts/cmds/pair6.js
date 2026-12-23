@@ -13,7 +13,7 @@ module.exports = {
                         en: "Match with opposite gender members including profile pictures",
                         vi: "Ghép đôi với các thành viên khác giới bao gồm cả ảnh hồ sơ"
                 },
-                category: "love",
+                category: "fun",
                 guide: {
                         bn: '   {pn}: আপনার পারফেক্ট জোড়া খুঁজতে ব্যবহার করুন',
                         en: '   {pn}: Use to find your perfect pair',

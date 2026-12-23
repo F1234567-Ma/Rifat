@@ -7,7 +7,7 @@ module.exports = {
     role: 2,
     shortDescription: "Get user's information and Fetch user's profile picture",
     longDescription: "Get user information and Fetch user's profile picture by mentioning",
-    category: "image",
+    category: "tools",
   },
 
    onStart: async function ({ event, message, usersData, api, args, getLang }) {

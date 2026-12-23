@@ -8,7 +8,7 @@ module.exports = {
     role: 0,
     shortDescription: "Upload image/video/GIF to Imgur and get direct links",
     longDescription: "Reply to any image, video, or GIF to upload it to Imgur and get the link.",
-    category: "other",
+    category: "tools",
     guide: "[reply with any media file]",
     cooldowns: 0
   },

@@ -12,7 +12,7 @@ module.exports = {
     guide: `
 /apitest get <url> [param:key=value&key2=value2]
 /apitest post <url> <body> [header:Key=Value&Key2=Value2]`,
-    category: "utility",
+    category: "tools",
     cooldowns: 5
   },
 

@@ -15,7 +15,7 @@ module.exports = {
     description: {
       en: "Take a full page screenshot of any website"
     },
-    category: "Ai",
+    category: "tools",
     guide: {
       en: "{p}webss <url>\nExample: {p}webss https://google.com"
     }

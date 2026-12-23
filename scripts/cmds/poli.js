@@ -9,7 +9,7 @@ module.exports = {
     version: "1.7",
     cooldowns: 10,
     role: 0,
-    category: "ai-image",
+    category: "image",
     guide: {
       en: "{p}poli <prompt>"
     }

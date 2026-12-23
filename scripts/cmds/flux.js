@@ -11,7 +11,7 @@ module.exports = {
     role: 0,
     shortDescription: "Generate ultra-realistic AI images with advanced style options",
     longDescription: "Use Flux API to generate premium, hyper-realistic AI images with customizable styles and options",
-    category: "AI-IMAGE",
+    category: "image",
     guide: {
       en: `{pn} <prompt> | [style]\n\n📌 Example:\n{pn} a lion in desert | realistic\n{pn} warrior girl with sword | anime\n{pn} cybernetic dragon flying | cyberpunk`
     }

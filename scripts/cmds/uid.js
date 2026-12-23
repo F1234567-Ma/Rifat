@@ -4,7 +4,7 @@ module.exports = {
     version: "1.0.0",
     author: "ArYAN",
     description: "",
-    category: "utility",
+    category: "tools",
     cooldowns: 5
   },
 

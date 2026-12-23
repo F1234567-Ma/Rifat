@@ -35,7 +35,7 @@ module.exports.config = {
   role: 0,
   author: "EryXenX",
   countTime: 0,
-  category: "chat",
+  category: "ai",
   shortDescription: "Auto teach AI from group chat",
   longDescription: "Group e duijon kotha bolle pair toiri hoye AI-ke automatic teach kore. Kono setup lage na, bot group e thakleই always ON.",
   guide: "{pn} - autoteach status dekhte",

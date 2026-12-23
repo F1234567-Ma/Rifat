@@ -15,7 +15,7 @@ module.exports = {
     author: "RS.RIFAT",
     countDown: 5,
     role: 0,
-    category: "utility",
+    category: "tools",
     shortDescription: "Calculate age from birth date",
     guide: {
       en: "[DD/MM/YYYY]"

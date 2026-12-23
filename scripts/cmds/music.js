@@ -97,7 +97,7 @@ module.exports = {
     role: 0,
     shortDescription: "Search a song and send only the audio",
     longDescription: "Search the Messenger music catalogue (50 results), pick the closest match to your query, download it and send only the audio.",
-    category: "music",
+    category: "media",
     guide: "{pn} <song name>"
   },
   langs: {

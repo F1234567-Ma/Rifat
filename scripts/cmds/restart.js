@@ -20,7 +20,7 @@ module.exports = {
       vi: "Khởi động lại bot",
       en: "Restart bot"
     },
-    category: "admin",
+    category: "system",
     guide: {
       vi: "   {pn}: Khởi động lại bot",
       en: "   {pn}: Restart bot"

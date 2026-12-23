@@ -14,7 +14,7 @@ module.exports = {
                         en: "Enhance or restore image quality using Remini AI",
                         vi: "Nâng cao chất lượng hình ảnh bằng Remini AI"
                 },
-                category: "tools",
+                category: "image",
                 guide: {
                         bn: '   {pn} [url]: ছবির লিংকের মাধ্যমে Enhance করুন\n   অথবা ছবির রিপ্লাইয়ে {pn} লিখুন',
                         en: '   {pn} [url]: Enhance image via URL\n   Or reply to an image with {pn}',

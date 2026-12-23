@@ -11,7 +11,7 @@ module.exports = {
     countDown: 4,
     role: 0,
     shortDescription: "Remove image background",
-    category: "tools",
+    category: "image",
     guide: "{pn} [reply to image]"
   },
 

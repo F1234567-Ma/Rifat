@@ -11,7 +11,7 @@ module.exports = {
     role: 0,
     shortDescription: "Generate image with SDXL Light",
     longDescription: "Generate AI image using SDXL Light API with various styles",
-    category: "AI-IMAGE",
+    category: "image",
     guide: {
       en: "{pn} <prompt> | <style>\n\nAvailable styles:\n- 3D Model\n- Analog Film\n- Anime\n- Cinematic\n- Comic Book"
     }

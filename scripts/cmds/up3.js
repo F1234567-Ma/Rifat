@@ -12,7 +12,7 @@ module.exports = {
     role: 0,
     shortDescription: "bot stats image",
     longDescription: "Uptime, ping, CPU load, owner info with canvas image",
-    category: "image",
+    category: "system",
     guide: "{p}up3"
   },
 

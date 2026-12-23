@@ -56,7 +56,7 @@ module.exports = {
     role: 0,
     shortDescription: "AI Image Editor",
     longDescription: "Edit any image using AI by replying to it with a specific prompt.",
-    category: "AI",
+    category: "image",
     guide: "{pn} [reply to image] [prompt]"
   },
 

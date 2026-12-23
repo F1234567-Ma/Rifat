@@ -8,7 +8,7 @@ module.exports = {
     countDown: 3,
     role: 0,
     description: { en: "Reply to any message with bump to bump it" },
-    category: "utility",
+    category: "tools",
     guide: { en: "Reply to any message with: {p}bump" }
   },
 

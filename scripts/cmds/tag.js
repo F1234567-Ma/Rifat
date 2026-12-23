@@ -2,7 +2,7 @@ module.exports = {
   config: {
     name: "tag",
     alises: ["mention"],
-    category: 'box chat',
+    category: 'group',
     role: 0,
     author: '乛 Xꫀᥒos ゎ',
     countDown: 2,

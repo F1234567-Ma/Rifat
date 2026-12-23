@@ -11,7 +11,7 @@ module.exports = {
     role: 0,
     shortDescription: "Generate AI image using imgen API",
     longDescription: "Use this command to generate images from a prompt using the imgen endpoint.",
-    category: "AI-IMAGE",
+    category: "image",
     guide: {
       en: "{pn} <prompt>\nExample: {pn} A dragon flying over a castle"
     }

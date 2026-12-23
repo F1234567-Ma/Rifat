@@ -11,7 +11,7 @@ module.exports = {
     role: 0,
     shortDescription: "Text to Google Voice",
     longDescription: "Convert text to speech via Google Translate API",
-    category: "utility",
+    category: "media",
     guide: {
       en: "[text] or reply to a message"
     }

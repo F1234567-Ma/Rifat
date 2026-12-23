@@ -9,7 +9,7 @@ module.exports = {
     role: 0,
     shortDescription: "alya Video",
     longDescription: "alya Video",
-    category: "Anime",
+    category: "anime",
     guide: { en: "{pn} | {pn} <keyword>" }
   },
 

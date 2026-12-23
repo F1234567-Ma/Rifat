@@ -11,7 +11,7 @@ module.exports = {
  role: 0,
  shortDescription: "Pussy2 meme",
  longDescription: "Generates a meme: replied/mentioned user's avatar placed in the circle",
- category: "fun",
+ category: "18+",
  guide: {
  en: "{pn} reply to someone's message or mention them\nExample: {pn} @Someone"
  }

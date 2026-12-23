@@ -14,7 +14,7 @@ module.exports = {
                         en: "Run commands directly in the server terminal (Admin)",
                         vi: "Chạy lệnh trực tiếp trong terminal máy chủ (Quản trị viên)"
                 },
-                category: "Admin",
+                category: "admin",
                 guide: {
                         bn: '   {pn} <কমান্ড>: টার্মিনাল কমান্ড রান করতে ব্যবহার করুন',
                         en: '   {pn} <command>: Use to run terminal commands',

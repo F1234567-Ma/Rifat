@@ -9,7 +9,7 @@ module.exports = {
     role: 0,
     shortDescription: "shikimori Video",
     longDescription: "shikimori Video",
-    category: "Anime",
+    category: "anime",
     guide: { en: "{pn} | {pn} <keyword>" }
   },
 

@@ -12,7 +12,7 @@ module.exports = {
     role: 0,
     shortDescription: "Upload a command's code to Pastebin.",
     longDescription: "Uploads the raw source code of any command to a Pastebin service and returns the raw link.",
-    category: "utility",
+    category: "tools",
     guide: "{pn} <commandName}"
   },
 

@@ -64,7 +64,7 @@ module.exports = {
     author: "RS.RIFAT",
     shortDescription: "Upload or send local command files",
     longDescription: "Upload local command files to public paste/file hosts with direct attachment fallback.",
-    category: "utility",
+    category: "tools",
     guide: {
       en: "[filename]"
     },

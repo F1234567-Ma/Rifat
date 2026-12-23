@@ -20,7 +20,7 @@ module.exports = {
             en: "Overlays profile pictures of sender and target user onto the kick meme",
             bn: "কমান্ড দাতা এবং যাকে ট্যাগ করা হয়েছে দুজনের প্রোফাইল পিকচার উস্তা মারার ব্যাকগ্রাউন্ডে বসিয়ে দিবে"
         },
-        category: "funny",
+        category: "fun",
         guide: {
             en: "{p}usta @mention OR reply to a message",
             bn: "{p}usta @mention করুন অথবা মেসেজে রিপ্লাই দিন"

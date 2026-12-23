@@ -12,7 +12,7 @@ module.exports = {
     author: "Azadx69x",
     role: 0,
     shortDescription: "List or show blackmarket commands",
-    category: "market"
+    category: "system"
   },
 
   onStart: async function({ message, args }) {

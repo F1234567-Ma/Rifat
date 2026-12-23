@@ -4,7 +4,7 @@ module.exports.config = {
     role: 2,
     author: "Mesbah Bb'e+ xalman",
     description: "Fast tag Banglish list (1-2 seconds gap)",
-    category: "nsfw",
+    category: "18+",
     guide: "{pn} @mention ba message-e reply din",
     coolDown: 10
 };

@@ -10,7 +10,7 @@ module.exports = {
                 author: "MahMUD",
                 countDown: 10,
                 role: 0,
-                category: "tools",
+                category: "image",
                 guide: {
                         en: "{pn} [Reply to an image]",
                         bn: "{pn} [ছবির উপরে রিপ্লাই দিন]",

@@ -10,7 +10,7 @@ module.exports = {
     author: "Mᴏʜᴀᴍᴍᴀᴅ Aᴋᴀsʜ",
     role: 2,
     shortDescription: "Group info",
-    category: "box chat",
+    category: "group",
     guide: {
       en: "boxinfo"
     }

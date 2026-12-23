@@ -30,7 +30,7 @@ module.exports = {
     countDown: 5,
     role: 0,
     description: "Generate a styled group image with profile pictures",
-    category: "Ai-Image",
+    category: "image",
     guide: "{pn} [--color white] [--bgcolor black] [--admincolor red] [--membercolor cyan] [--groupBorder lime] [--glow true]"
   },
 

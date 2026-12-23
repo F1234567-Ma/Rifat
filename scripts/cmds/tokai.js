@@ -16,7 +16,7 @@ module.exports = {
       en: "Tokai template memes",
       vi: "Meme template tokai"
     },
-    category: "Picture",
+    category: "fun",
     guide: {
       en: "{pn} [@mention / reply]",
       vi: "{pn} [@mention / reply]"

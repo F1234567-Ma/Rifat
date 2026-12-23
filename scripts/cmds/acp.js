@@ -10,7 +10,7 @@ module.exports = {
     role: 2,
     shortDescription: "manage friend requests",
     longDescription: "Accept or reject friend requests",
-    category: "utility",
+    category: "tools",
     guide: {
       en: "{pn} [add|del] [number|all]"
     }

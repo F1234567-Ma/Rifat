@@ -68,7 +68,7 @@ module.exports = {
   description: {
    en: "Auto-detects 18+ words and sends a warning image (toggleable)"
   },
-  category: "protection",
+  category: "admin",
   guide: {
    en: "Use +anti18 on/off to toggle detection\nUse +anti18 to check status"
   }

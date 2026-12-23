@@ -12,7 +12,7 @@ module.exports = {
     role: 0,
     shortDescription: "Generate image using Imagen 3",
     longDescription: "Generate AI image using Imagen 3",
-    category: "ai-image",
+    category: "image",
     guide: {
       en: "{pn} [prompt]\nExample: {pn} a samurai standing in sunset"
     }

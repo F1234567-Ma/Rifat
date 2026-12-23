@@ -12,7 +12,7 @@ module.exports = {
     role: 0,
     shortDescription: "Generate AI image",
     longDescription: "Generate an image using Weigen AI API with a prompt",
-    category: "AI-IMAGE",
+    category: "image",
     guide: "{pn} <prompt>"
   },
 

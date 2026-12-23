@@ -14,7 +14,7 @@ module.exports = {
                         en: "Find your perfect match among group members",
                         vi: "Tìm mảnh ghép hoàn hảo của bạn trong số các thành viên nhóm"
                 },
-                category: "love",
+                category: "fun",
                 guide: {
                         bn: '   {pn}: আপনার ম্যাচ খুঁজে পেতে ব্যবহার করুন',
                         en: '   {pn}: Use to find your match',

@@ -11,7 +11,7 @@ module.exports = {
 		countDown: 10,
 		role: 0,
 		description: "Comment on the board ( ͡° 15 75)",
-		category: "edit-img",
+		category: "fun",
 		guide: {
 			en: "{p}zuck [text]"
 		}

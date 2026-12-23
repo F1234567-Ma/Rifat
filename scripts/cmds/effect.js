@@ -119,7 +119,7 @@ module.exports = {
       en: "Send a message with a Messenger effect (text or avatar effect)",
       vi: "Gửi tin nhắn kèm hiệu ứng Messenger"
     },
-    category: "message",
+    category: "tools",
     guide: {
       en: "   {pn} <effect> <message>\n   {pn} <effect> (reply to a message)\n   {pn} random <message>\n   {pn} list",
       vi: "   {pn} <effect> <message>"

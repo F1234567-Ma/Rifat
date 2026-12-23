@@ -39,7 +39,7 @@ module.exports.config = {
   role: 0,
   author: "EryXenX",
   countTime: 0,
-  category: "chat",
+  category: "ai",
   shortDescription: "AI auto teach chat (Simsimi-style)",
   longDescription: "AI auto teach with Teach & List support + Typing effect",
   guide: "{pn} [query]\n{pn} list\n{pn} teach [Question] - [Reply]\n{pn} react [Question] - [Emoji]\n{pn} edit [Question] - [OldReply] - [NewReply]\n{pn} remove/rm [Question] - [Reply]\n{pn} del (reply to bot's wrong answer)\n{pn} msg [trigger]\n{pn} msg [trigger] -20 (custom show limit)",

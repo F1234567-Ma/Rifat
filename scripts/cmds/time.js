@@ -10,7 +10,7 @@ module.exports = {
     role: 0,
     shortDescription: "Show current time",
     longDescription: "Generates image with current time and date",
-    category: "utility",
+    category: "tools",
     guide: "{pn} time"
   },
 

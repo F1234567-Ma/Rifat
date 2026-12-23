@@ -10,7 +10,7 @@ module.exports = {
     version: "1.2",
     role: 2,
     author: "nexo_here",
-    category: "fun",
+    category: "18+",
     shortDescription: "Send random nude cosplay by page",
     longDescription: "Get a cosplay profile with 3 images; use page like: {pn} 2",
     guide: "{pn} [pageNumber]"

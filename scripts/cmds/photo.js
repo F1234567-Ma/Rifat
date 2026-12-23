@@ -11,7 +11,7 @@ module.exports = {
     role: 0,
     shortDescription: "Ephoto360 text maker",
     longDescription: "Generate stylish text effects using Ephoto360",
-    category: "textmaker",
+    category: "image",
     guide: {
       en: "{pn} <template id> <text>"
     }

@@ -13,7 +13,7 @@ module.exports = {
     role: 0,
     description:
       "Reply with a number to get a video, or reply to a  video with /animealbum add <category>",
-    category: "media"
+    category: "anime"
   },
 
   onStart: async function ({ message, event, args }) {

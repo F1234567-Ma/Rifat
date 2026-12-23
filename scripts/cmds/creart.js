@@ -9,7 +9,7 @@ module.exports = {
     role: 0,
     shortDescription: "Generate AI image",
     longDescription: "Generate image using prompt via smfahim.xyz CreartAI",
-    category: "AI-IMAGE",
+    category: "image",
     guide: {
       en: "{pn} <your prompt>"
     }

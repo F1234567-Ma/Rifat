@@ -16,7 +16,7 @@ module.exports = {
         description: {
             en: "Toggle E2EE (Labyrinth encrypted chat) and Anti-Inbox from config.json"
         },
-        category: "owner",
+        category: "system",
         guide: {
             en:
 `   {pn} e2ee on: turn Facebook E2EE support ON (needs bot restart)

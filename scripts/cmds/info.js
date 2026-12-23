@@ -11,7 +11,7 @@ module.exports = {
     role: 0,
     shortDescription: { en: "Show bot & owner info" },
     longDescription: { en: "Display detailed information about the bot and owner" },
-    category: "owner",
+    category: "info",
     guide: { en: "{pn}" }
   },
 

@@ -14,7 +14,7 @@ module.exports = {
     countDown: 15,
     role: 0,
     longDescription: "Generate an image using Pollinations AI with an optional seed.",
-    category: "ai-image",
+    category: "image",
     guide: {
       en: "{pn} <prompt> [--seed <number>]"
     }
