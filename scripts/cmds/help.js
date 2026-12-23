@@ -111,7 +111,8 @@ const emojiMap = {
 };
 
 function categoryEmoji(category) {
-  return emojiMap[normKey(category)] || emojiMap.default;
+  const name = normKey(category);
+  return emojiMap[name] || emojiMap[name.toLowerCase()] || emojiMap.default;
 }
 
 // Ek-i category er shob spelling ek jaygay ano: "18+", "𝟭𝟴+", "18 plus",
