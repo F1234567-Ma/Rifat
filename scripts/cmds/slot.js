@@ -75,7 +75,7 @@ module.exports = {
     author: "Mᴏʜᴀᴍᴍᴀᴅ Aᴋᴀsʜ",
     role: 0,
     shortDescription: "Slot Machine 60% Win (Reply Based)",
-    category: "economy"
+    category: "game"
   },
 
   onStart: async function({ api, event, args, usersData }) {

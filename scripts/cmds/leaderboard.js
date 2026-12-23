@@ -11,7 +11,7 @@ module.exports.config = {
   countDown: 10,
   role: 0,
   shortDescription: "Top 10 richest users",
-  category: "economy"
+  category: "game"
 };
 
 function formatBalance(num) {

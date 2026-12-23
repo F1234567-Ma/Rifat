@@ -40,7 +40,7 @@ module.exports = {
     version: "2.1.0",
     author: "Azadx69x",
     role: 0,
-    category: "economy",
+    category: "game",
     guide: "{p}casino"
   },
 

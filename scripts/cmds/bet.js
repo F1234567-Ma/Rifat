@@ -23,7 +23,7 @@ module.exports = {
     countDown: 5,
     role: 0,
     description: "Spin and win/loss money. Use '/spin <amount>' or '/spin top'.",
-    category: "economy",
+    category: "game",
     guide: {
       en: "{p}spin <amount>\n{p}spin top"
     }

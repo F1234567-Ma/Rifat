@@ -42,7 +42,7 @@ module.exports = {
     version: "1.1",
     author: "MOHAMMAD AKASH (Fixed by S AY EM)",
     role: 0,
-    category: "economy",
+    category: "game",
     shortDescription: "Math Game (Reply Based)"
   },
 

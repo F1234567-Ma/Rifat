@@ -10,7 +10,7 @@ module.exports = {
         role: 0,
         shortDescription: "Banking System",
         longDescription: "Full banking with ATM card generator, multiple designs with professional layout.",
-        category: "economy",
+        category: "game",
         guide: `{pn} - View bank menu
 {pn} register - Register account
 {pn} balance - Check balance  
