@@ -1,36 +1,18 @@
-const axios = require("axios");
-
-// API URL
-const API_URL = "https://balance-bot-api.onrender.com";
-
-// 🔹 Get balance
-async function getBalance(userID) {
-  try {
-    const res = await axios.get(`${API_URL}/api/balance/${userID}`);
-    return res.data.balance || 100;
-  } catch {
-    return 100;
-  }
+// Wallet: the same usersData.money that `balance` shows and `addmoney` tops up.
+async function getBalance(usersData, userID) {
+  const data = await usersData.get(userID);
+  const money = Number(data && data.money);
+  return Number.isFinite(money) ? money : 0;
 }
 
-// 🔹 Win balance
-async function winGame(userID, amount) {
-  try {
-    const res = await axios.post(`${API_URL}/api/balance/win`, { userID, amount });
-    return res.data.success ? res.data.balance : null;
-  } catch {
-    return null;
-  }
+async function winGame(usersData, userID, amount) {
+  const data = await usersData.addMoney(userID, amount);
+  return Number(data && data.money) || 0;
 }
 
-// 🔹 Lose balance
-async function loseGame(userID, amount) {
-  try {
-    const res = await axios.post(`${API_URL}/api/balance/lose`, { userID, amount });
-    return res.data.success ? res.data.balance : null;
-  } catch {
-    return null;
-  }
+async function loseGame(usersData, userID, amount) {
+  const data = await usersData.subtractMoney(userID, amount);
+  return Number(data && data.money) || 0;
 }
 
 module.exports = {
@@ -47,7 +29,7 @@ module.exports = {
     }
   },
 
-  onStart: async function ({ message, event, args }) {
+  onStart: async function ({ message, event, args, usersData }) {
     const senderID = event.senderID;
     const subCommand = args[0];
 
@@ -62,13 +44,13 @@ module.exports = {
       return message.reply("❌ Usage:\n/spin <amount>\n/spin top");
     }
 
-    let balance = await getBalance(senderID);
+    let balance = await getBalance(usersData, senderID);
     if (balance < betAmount) {
       return message.reply(`❌ Not enough money.\n💰 Your balance: ${balance} $`);
     }
 
     // Deduct bet first
-    balance = await loseGame(senderID, betAmount);
+    balance = await loseGame(usersData, senderID, betAmount);
 
     // Outcomes with multipliers (60% win chance)
     const outcomes = [
@@ -90,7 +72,7 @@ module.exports = {
     }
 
     const reward = Math.floor(betAmount * outcome.multiplier);
-    const newBalance = reward > 0 ? await winGame(senderID, reward) : balance;
+    const newBalance = reward > 0 ? await winGame(usersData, senderID, reward) : balance;
 
     return message.reply(
 `${outcome.text}

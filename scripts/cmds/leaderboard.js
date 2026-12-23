@@ -83,11 +83,11 @@ module.exports.onStart = async function ({ api, event, usersData }) {
   const { threadID, messageID } = event;
 
   const allUsers = await usersData.getAll();
-  const sorted = Object.entries(allUsers)
-    .map(([uid, data]) => ({
-      uid,
-      name: data.name || "Unknown",
-      money: data?.data?.money ?? 0
+  const sorted = allUsers
+    .map(user => ({
+      uid: user.userID,
+      name: user.name || "Unknown",
+      money: Number(user.money) || 0
     }))
     .sort((a, b) => b.money - a.money)
     .slice(0, 10);

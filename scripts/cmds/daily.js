@@ -83,7 +83,7 @@ module.exports = {
 		const getExp = Math.floor(reward.exp * (1 + 20 / 100) ** ((currentDay == 0 ? 7 : currentDay) - 1));
 		userData.data.lastTimeGetReward = dateTime;
 		await usersData.set(senderID, {
-			money: userData.money + getCoin,
+			money: Number(userData.money || 0) + getCoin,
 			exp: userData.exp + getExp,
 			data: userData.data
 		});

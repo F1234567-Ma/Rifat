@@ -147,8 +147,8 @@ module.exports = {
             if (Number(senderData.money) < amount) return message.reply("❌ Insufficient balance!");
 
             const receiverData = await usersData.get(targetUID);
-            await usersData.set(senderID, { money: (Number(senderData.money) - amount).toString() });
-            await usersData.set(targetUID, { money: (Number(receiverData.money || 0) + amount).toString() });
+            await usersData.subtractMoney(senderID, amount);
+            await usersData.addMoney(targetUID, amount);
 
             return message.reply(`✅ Transferred $${formatBalance(amount)} to ${receiverData.name}\nSystem Provider: ${nx_210}`);
         }

@@ -52,13 +52,13 @@ module.exports = {
     if (args[0] === "leaderboard") {
       const all = await usersData.getAll();
       const list = all
-        .filter(u => typeof u.data?.money === "number")
-        .sort((a, b) => b.data.money - a.data.money)
+        .filter(u => Number.isFinite(Number(u.money)))
+        .sort((a, b) => Number(b.money) - Number(a.money))
         .slice(0, 10);
 
       let msg = styleText("🏆 Wingo Leaderboard 🏆\n\n");
       list.forEach((u, i) => {
-        msg += styleText(`${i + 1}. ${u.userID} → ${formatMoney(u.data.money)}\n`);
+        msg += styleText(`${i + 1}. ${u.userID} → ${formatMoney(Number(u.money))}\n`);
       });
 
       return api.sendMessage(msg, event.threadID);

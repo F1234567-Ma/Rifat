@@ -1,36 +1,18 @@
-const axios = require("axios");
-
-// SAME API as slot.js
-const API_URL = "https://balance-bot-api.onrender.com";
-
-// Get balance
-async function getBalance(userID) {
-  try {
-    const res = await axios.get(`${API_URL}/api/balance/${userID}`);
-    return typeof res.data.balance === "number" ? res.data.balance : 100;
-  } catch {
-    return 100;
-  }
+// Wallet: the same usersData.money that `balance` shows and `addmoney` tops up.
+async function getBalance(usersData, userID) {
+  const data = await usersData.get(userID);
+  const money = Number(data && data.money);
+  return Number.isFinite(money) ? money : 0;
 }
 
-// Win
-async function winGame(userID, amount) {
-  try {
-    const res = await axios.post(`${API_URL}/api/balance/win`, { userID, amount });
-    return res.data.success ? res.data.balance : null;
-  } catch {
-    return null;
-  }
+async function winGame(usersData, userID, amount) {
+  const data = await usersData.addMoney(userID, amount);
+  return Number(data && data.money) || 0;
 }
 
-// Lose
-async function loseGame(userID, amount) {
-  try {
-    const res = await axios.post(`${API_URL}/api/balance/lose`, { userID, amount });
-    return res.data.success ? res.data.balance : null;
-  } catch {
-    return null;
-  }
+async function loseGame(usersData, userID, amount) {
+  const data = await usersData.subtractMoney(userID, amount);
+  return Number(data && data.money) || 0;
 }
 
 // ✅ Format balance (SAFE)
@@ -64,10 +46,10 @@ module.exports = {
     shortDescription: "Math Game (Reply Based)"
   },
 
-  onStart: async function ({ api, event }) {
+  onStart: async function ({ api, event, usersData }) {
     const { threadID, senderID, messageID } = event;
 
-    const balance = await getBalance(senderID);
+    const balance = await getBalance(usersData, senderID);
     if (balance < 30) {
       return api.sendMessage(
         `❌ Insufficient Balance\n💳 Balance: ${formatBalance(balance)}`,
@@ -107,7 +89,7 @@ ${math.question} = ?
     );
   },
 
-  onReply: async function ({ api, event, Reply }) {
+  onReply: async function ({ api, event, Reply, usersData }) {
     const { senderID, body, threadID } = event;
     if (senderID !== Reply.author) return;
 
@@ -118,23 +100,21 @@ ${math.question} = ?
     global.GoatBot.onReply.delete(Reply.messageID);
 
     // ✅ current balance fallback
-    const currentBalance = await getBalance(senderID);
+    const currentBalance = await getBalance(usersData, senderID);
 
     if (userAns === Reply.answer) {
-      let newBal = await winGame(senderID, 200);
+      let newBal = await winGame(usersData, senderID, 200);
 
-      // ✅ if API fails, show old balance
-      if (newBal === null) newBal = currentBalance;
+      if (!newBal && newBal !== 0) newBal = currentBalance;
 
       return api.sendMessage(
         `✅ Correct Answer!\n🎉 +200 $\n💳 Balance: ${formatBalance(newBal)}`,
         threadID
       );
     } else {
-      let newBal = await loseGame(senderID, 50);
+      let newBal = await loseGame(usersData, senderID, 50);
 
-      // ✅ if API fails, show old balance
-      if (newBal === null) newBal = currentBalance;
+      if (!newBal && newBal !== 0) newBal = currentBalance;
 
       return api.sendMessage(
         `❌ Wrong Answer!\nCorrect: ${Reply.answer}\n−50 $\n💳 Balance: ${formatBalance(newBal)}`,

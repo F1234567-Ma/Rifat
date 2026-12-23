@@ -1,36 +1,18 @@
-const axios = require("axios");
-
-// 🔹 SAME API
-const API_URL = "https://balance-bot-api.onrender.com";
-
-// 🔹 Get balance
-async function getBalance(userID) {
-  try {
-    const res = await axios.get(`${API_URL}/api/balance/${userID}`);
-    return res.data.balance || 100;
-  } catch {
-    return 100;
-  }
+// Wallet: the same usersData.money that `balance` shows and `addmoney` tops up.
+async function getBalance(usersData, userID) {
+  const data = await usersData.get(userID);
+  const money = Number(data && data.money);
+  return Number.isFinite(money) ? money : 0;
 }
 
-// 🔹 Add balance
-async function winGame(userID, amount) {
-  try {
-    const res = await axios.post(`${API_URL}/api/balance/win`, { userID, amount });
-    return res.data.success ? res.data.balance : null;
-  } catch {
-    return null;
-  }
+async function winGame(usersData, userID, amount) {
+  const data = await usersData.addMoney(userID, amount);
+  return Number(data && data.money) || 0;
 }
 
-// 🔹 Lose balance
-async function loseGame(userID, amount) {
-  try {
-    const res = await axios.post(`${API_URL}/api/balance/lose`, { userID, amount });
-    return res.data.success ? res.data.balance : null;
-  } catch {
-    return null;
-  }
+async function loseGame(usersData, userID, amount) {
+  const data = await usersData.subtractMoney(userID, amount);
+  return Number(data && data.money) || 0;
 }
 
 // 🔹 Slot Machine class
@@ -96,10 +78,10 @@ module.exports = {
     category: "economy"
   },
 
-  onStart: async function({ api, event, args }) {
+  onStart: async function({ api, event, args, usersData }) {
     const { threadID, senderID, messageID } = event;
 
-    const currentBalance = await getBalance(senderID);
+    const currentBalance = await getBalance(usersData, senderID);
     const slot = new SlotMachine();
 
     let bet = args[0]?.toLowerCase() === "max" ? Math.floor(currentBalance*0.1) : parseFloat(args[0]);
@@ -124,8 +106,8 @@ module.exports = {
 
     // Update balance
     let newBalance;
-    if(winAmount > 0) newBalance = await winGame(senderID, winAmount);
-    else newBalance = await loseGame(senderID, bet);
+    if(winAmount > 0) newBalance = await winGame(usersData, senderID, winAmount);
+    else newBalance = await loseGame(usersData, senderID, bet);
 
     // Final message
     const finalMsg = createMessage(spinResult.reels, bet, spinResult.multiplier, newBalance);
