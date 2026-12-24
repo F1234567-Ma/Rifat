@@ -13,7 +13,7 @@ module.exports = {
  role: 0,
  countDown: 5,
  shortDescription: "Romantic pair system",
- category: "FUN & SOCIAL",
+ category: "fun",
  guide: {
  en: "{pn}"
  }

@@ -12,7 +12,7 @@ module.exports = {
     role: 2,
     shortDescription: "Website screenshot",
     longDescription: "Take a screenshot of any website",
-    category: "utility",
+    category: "tools",
     guide: {
       en: "{p}webss <url>\nExample: {p}webss eryxenx.agi.bd",
     },
