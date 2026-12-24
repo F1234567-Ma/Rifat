@@ -55,7 +55,7 @@ module.exports = {
         }
     },
 
-    onStart: async function ({ event, args, usersData, message, api, role }) {
+    onStart: async function ({ event, args, usersData, message, role }) {
         const p = getPrefix(event.threadID);
         const sub = String(args[0] || "").toLowerCase();
         const senderID = String(event.senderID);
@@ -80,13 +80,6 @@ module.exports = {
             try {
                 await usersData.addMoney(recipientID, amount);
                 const balance = await usersData.get(recipientID, "money");
-
-                if (recipientID !== senderID) {
-                    await api.sendMessage(
-                        `💰 আপনার একাউন্টে ${money(amount)} $ যোগ হয়েছে।\n💳 বর্তমান ব্যালেন্স: ${money(balance)} $`,
-                        recipientID
-                    ).catch(() => {});
-                }
 
                 const name = recipientID === senderID
                     ? "আপনার"
@@ -150,11 +143,6 @@ module.exports = {
             const newSender = await usersData.get(senderID, "money");
             const newTarget = await usersData.get(targetID, "money");
             const targetName = (await usersData.get(targetID, "name")) || targetID;
-
-            await api.sendMessage(
-                `💸 ${senderData?.name || "একজন"} আপনার একাউন্টে ${money(amount)} $ পাঠিয়েছে।\n💳 বর্তমান ব্যালেন্স: ${money(newTarget)} $`,
-                targetID
-            ).catch(() => {});
 
             return message.reply(
                 `✅ ${money(amount)} $ @${targetName} কে ট্রান্সফার হয়েছে।\n💳 আপনার ব্যালেন্স: ${money(newSender)} $\n💳 ${targetName} এর ব্যালেন্স: ${money(newTarget)} $`
