@@ -1,13 +1,15 @@
 const { getPrefix } = global.utils;
 
-const ADMIN_ROLE = 2;
-
 function usage(p) {
     return `💰 𝗠𝗢𝗡𝗘𝗬 𝗠𝗔𝗡𝗔𝗚𝗘𝗥
 ┍━━━[ ➕ 𝗔𝗗𝗗 ]━━━◊
 ┋➥ ${p}money add <amount> → নিজের ব্যালেন্সে
 ┋➥ ${p}money add <amount> (কাউকে reply) → ওই ইউজারের একাউন্টে
 ┋➥ ${p}money add <amount> @mention → মেনশন করা ইউজারের একাউন্টে
+┍━━━[ ➖ 𝗗𝗘𝗗𝗨𝗖𝗧 ]━━━◊
+┋➥ ${p}money deduct <amount> → নিজের ব্যালেন্স থেকে কাটবে
+┋➥ ${p}money deduct <amount> (কাউকে reply) → ওই ইউজারের থেকে কাটবে
+┋➥ ${p}money deduct <amount> @mention → মেনশন করা ইউজারের থেকে কাটবে
 ┍━━━[ 🔁 𝗧𝗥𝗔𝗡𝗦𝗙𝗘𝗥 ]━━━◊
 ┋➥ ${p}money transfer <amount> (কাউকে reply) → reply করা ইউজারকে
 ┋➥ ${p}money transfer <amount> @mention → মেনশন করা ইউজারকে
@@ -34,27 +36,27 @@ function money(value) {
 module.exports = {
     config: {
         name: "money",
-        aliases: ["addmoney"],
-        version: "2.0.0",
+        aliases: [],
+        version: "2.1.0",
         author: "RS RIFAT",
         countDown: 3,
-        role: 0,
-        shortDescription: "Add or transfer balance",
+        role: 2,
+        shortDescription: "Add, deduct or transfer balance",
         longDescription: {
-            en: "money add tops up a balance (bot admins only); money transfer moves your own balance to the user you reply to or mention."
+            en: "Bot admins can add to or deduct from their own balance or another user's balance, and transfer their own balance to the user they reply to or mention."
         },
         category: "economy",
         guide: {
-            en: "{pn} add <amount> → top up your balance\n{pn} add <amount> (reply/mention) → top up that user\n{pn} transfer <amount> (reply/mention) → send your balance to that user"
+            en: "{pn} add <amount> → top up your balance\n{pn} add <amount> (reply/mention) → top up that user\n{pn} deduct <amount> → cut your own balance\n{pn} deduct <amount> (reply/mention) → cut that user's balance\n{pn} transfer <amount> (reply/mention) → send your balance to that user"
         }
     },
 
-    onStart: async function ({ event, args, usersData, message, role, api }) {
+    onStart: async function ({ event, args, usersData, message, api }) {
         const p = getPrefix(event.threadID);
         const sub = String(args[0] || "").toLowerCase();
         const senderID = String(event.senderID);
 
-        if (!["add", "transfer"].includes(sub)) {
+        if (!["add", "deduct", "transfer"].includes(sub)) {
             return message.reply(usage(p));
         }
 
@@ -66,15 +68,10 @@ module.exports = {
         const targetID = pickTarget(event);
 
         if (sub === "add") {
-            if (Number(role) < ADMIN_ROLE) {
-                return message.reply("🚫 `money add` শুধু বট অ্যাডমিন পারবে।\n💰 টাকা নিতে চাইলে `money transfer` ইউজ করুন।");
-            }
-
             const recipientID = targetID || senderID;
             try {
                 await usersData.addMoney(recipientID, amount);
                 const balance = await usersData.get(recipientID, "money");
-                const name = recipientID === senderID ? "আপনার" : `@${(await usersData.get(recipientID, "name")) || recipientID}`;
 
                 if (recipientID !== senderID) {
                     await api.sendMessage(
@@ -83,12 +80,48 @@ module.exports = {
                     ).catch(() => {});
                 }
 
+                const name = recipientID === senderID
+                    ? "আপনার"
+                    : `@${(await usersData.get(recipientID, "name")) || recipientID}`;
                 return message.reply(
                     `✅ ${name} একাউন্টে ${money(amount)} $ যোগ হয়েছে।\n💳 নতুন ব্যালেন্স: ${money(balance)} $`
                 );
             } catch (err) {
                 console.error("money add error:", err);
                 return message.reply("❌ টাকা যোগ করা যায়নি, আবার চেষ্টা করুন।");
+            }
+        }
+
+        if (sub === "deduct") {
+            const victimID = targetID || senderID;
+            try {
+                const victimData = await usersData.get(victimID);
+                const balance = Number(victimData?.money || 0);
+
+                if (balance < amount) {
+                    const who = victimID === senderID ? "আপনার" : "@" + ((victimData?.name) || victimID);
+                    return message.reply(
+                        `❌ ${who} ব্যালেন্সে যথেষ্ট টাকা নাই।\n💳 বর্তমান ব্যালেন্স: ${money(balance)} $\n📝 কাটতে চেয়েছেন: ${money(amount)} $`
+                    );
+                }
+
+                await usersData.subtractMoney(victimID, amount);
+                const newBalance = await usersData.get(victimID, "money");
+
+                if (victimID !== senderID) {
+                    await api.sendMessage(
+                        `➖ আপনার একাউন্ট থেকে ${money(amount)} $ কাটা হয়েছে।\n💳 বর্তমান ব্যালেন্স: ${money(newBalance)} $`,
+                        victimID
+                    ).catch(() => {});
+                }
+
+                const name = victimID === senderID ? "আপনার" : `@${(victimData?.name) || victimID}`;
+                return message.reply(
+                    `✅ ${name} একাউন্ট থেকে ${money(amount)} $ কাটা হয়েছে।\n💳 নতুন ব্যালেন্স: ${money(newBalance)} $`
+                );
+            } catch (err) {
+                console.error("money deduct error:", err);
+                return message.reply("❌ টাকা কাটা যায়নি, আবার চেষ্টা করুন।");
             }
         }
 
