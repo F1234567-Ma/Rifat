@@ -1,5 +1,7 @@
 const { getPrefix } = global.utils;
 
+const ADMIN_ROLE = 2;
+
 function usage(p) {
     return `💰 𝗠𝗢𝗡𝗘𝗬 𝗠𝗔𝗡𝗔𝗚𝗘𝗥
 ┍━━━[ ➕ 𝗔𝗗𝗗 ]━━━◊
@@ -40,24 +42,28 @@ module.exports = {
         version: "2.1.0",
         author: "RS RIFAT",
         countDown: 3,
-        role: 2,
+        role: 0,
         shortDescription: "Add, deduct or transfer balance",
         longDescription: {
-            en: "Bot admins can add to or deduct from their own balance or another user's balance, and transfer their own balance to the user they reply to or mention."
+            en: "Everyone can transfer their own balance to the user they reply to or mention; only bot admins can add to or deduct from a balance."
         },
         category: "economy",
         guide: {
-            en: "{pn} add <amount> → top up your balance\n{pn} add <amount> (reply/mention) → top up that user\n{pn} deduct <amount> → cut your own balance\n{pn} deduct <amount> (reply/mention) → cut that user's balance\n{pn} transfer <amount> (reply/mention) → send your balance to that user"
+            en: "{pn} transfer <amount> (reply/mention) → send your balance to that user (everyone)\n{pn} add <amount> (reply/mention) → top up a balance (admin)\n{pn} deduct <amount> (reply/mention) → cut a balance (admin)"
         }
     },
 
-    onStart: async function ({ event, args, usersData, message, api }) {
+    onStart: async function ({ event, args, usersData, message, api, role }) {
         const p = getPrefix(event.threadID);
         const sub = String(args[0] || "").toLowerCase();
         const senderID = String(event.senderID);
 
         if (!["add", "deduct", "transfer"].includes(sub)) {
             return message.reply(usage(p));
+        }
+
+        if (sub !== "transfer" && Number(role) < ADMIN_ROLE) {
+            return message.reply(`🚫 \`money ${sub}\` শুধু বট অ্যাডমিন পারবে।\n💸 টাকা পাঠাতে চাইলে ব্যবহার করুন: ${p}money transfer <amount>`);
         }
 
         const amount = pickAmount(args.slice(1));
@@ -107,13 +113,6 @@ module.exports = {
 
                 await usersData.subtractMoney(victimID, amount);
                 const newBalance = await usersData.get(victimID, "money");
-
-                if (victimID !== senderID) {
-                    await api.sendMessage(
-                        `➖ আপনার একাউন্ট থেকে ${money(amount)} $ কাটা হয়েছে।\n💳 বর্তমান ব্যালেন্স: ${money(newBalance)} $`,
-                        victimID
-                    ).catch(() => {});
-                }
 
                 const name = victimID === senderID ? "আপনার" : `@${(victimData?.name) || victimID}`;
                 return message.reply(
