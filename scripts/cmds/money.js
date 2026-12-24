@@ -2,21 +2,23 @@ const { getPrefix } = global.utils;
 
 const ADMIN_ROLE = 2;
 
-function usage(p) {
-    return `💰 𝗠𝗢𝗡𝗘𝗬 𝗠𝗔𝗡𝗔𝗚𝗘𝗥
-┍━━━[ ➕ 𝗔𝗗𝗗 ]━━━◊
-┋➥ ${p}money add <amount> → নিজের ব্যালেন্সে
-┋➥ ${p}money add <amount> (কাউকে reply) → ওই ইউজারের একাউন্টে
-┋➥ ${p}money add <amount> @mention → মেনশন করা ইউজারের একাউন্টে
-┍━━━[ ➖ 𝗗𝗘𝗗𝗨𝗖𝗧 ]━━━◊
-┋➥ ${p}money deduct <amount> → নিজের ব্যালেন্স থেকে কাটবে
-┋➥ ${p}money deduct <amount> (কাউকে reply) → ওই ইউজারের থেকে কাটবে
-┋➥ ${p}money deduct <amount> @mention → মেনশন করা ইউজারের থেকে কাটবে
-┍━━━[ 🔁 𝗧𝗥𝗔𝗡𝗦𝗙𝗘𝗥 ]━━━◊
-┋➥ ${p}money transfer <amount> (কাউকে reply) → reply করা ইউজারকে
-┋➥ ${p}money transfer <amount> @mention → মেনশন করা ইউজারকে
-┋➥ টাকা আপনার ব্যালেন্স থেকে কাটে, তার একাউন্টে যোগ হয়
-┕━━━━━━━━━━━━━━━━━━━━━━◊`;
+const SUB_USAGE = {
+    add: (p) => `➕ 𝗔𝗗𝗗 𝗠𝗢𝗡𝗘𝗬
+┋➥ ${p}money add <amount>
+┋➥ ${p}money add <amount> (reply)
+┋➥ ${p}money add <amount> @mention`,
+    deduct: (p) => `➖ 𝗗𝗘𝗗𝗨𝗖𝗧 𝗠𝗢𝗡𝗘𝗬
+┋➥ ${p}money deduct <amount>
+┋➥ ${p}money deduct <amount> (reply)
+┋➥ ${p}money deduct <amount> @mention`,
+    transfer: (p) => `🔁 𝗧𝗥𝗔𝗡𝗦𝗙𝗘𝗥 𝗠𝗢𝗡𝗘𝗬
+┋➥ ${p}money transfer <amount> (reply)
+┋➥ ${p}money transfer <amount> @mention`
+};
+
+function usage(p, sub) {
+    const block = sub && SUB_USAGE[sub] ? SUB_USAGE[sub](p) : Object.values(SUB_USAGE).map(fn => fn(p)).join("\n");
+    return `💰 𝗠𝗢𝗡𝗘𝗬 𝗠𝗔𝗡𝗔𝗚𝗘𝗥\n${block}`;
 }
 
 function pickAmount(args) {
@@ -68,7 +70,7 @@ module.exports = {
 
         const amount = pickAmount(args.slice(1));
         if (!amount) {
-            return message.reply(`❌ Amount ঠিক নাই।\n\n${usage(p)}`);
+            return message.reply(`❌ Amount ঠিক নাই।\n\n${usage(p, sub)}`);
         }
 
         const targetID = pickTarget(event);
@@ -126,7 +128,7 @@ module.exports = {
 
         // ───── transfer ─────
         if (!targetID) {
-            return message.reply(`❌ কাকে পাঠাবেন বুঝিনি। তার মেসেজে reply দিন বা @mention করুন।\n\n${usage(p)}`);
+            return message.reply(`❌ কাকে পাঠাবেন বুঝিনি। তার মেসেজে reply দিন বা @mention করুন।\n\n${usage(p, "transfer")}`);
         }
         if (targetID === senderID) {
             return message.reply("❌ নিজের কাছে টাকা ট্রান্সফার করা যায় না।");
