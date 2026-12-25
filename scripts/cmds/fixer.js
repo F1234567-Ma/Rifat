@@ -1044,14 +1044,25 @@ return ask({ message, event, commandName, text: task, engine });
 		if (sub === "status") return message.reply(statusText());
 
 		if (sub === "provider") {
-			if (!rest) return message.reply(statusText());
-			const name = rest.toLowerCase();
-			if (!PROVIDERS[name]) return message.reply(`❌ নেই। আছে: ${Object.keys(PROVIDERS).join(", ")}`);
-			setState({ provider: name, model: "" });
-			return message.reply(`✅ provider → ${name} (${modelOf(name)})${apiKeyOf(name) ? "" : "\n⚠️ এই provider এর key সেট করা নেই"}`);
-		}
+                	if (!rest) return message.reply(statusText());
+                	// "provider openhands check the syntax error" sets the provider and runs the job
+                	const words = rest.split(/\s+/);
+                	const name = words[0].toLowerCase();
+                	const task = words.slice(1).join(" ").trim();
+                	if (!PROVIDERS[name])
+                		return message.reply(`❌ "${name}" নামে কোনো AI নেই\nআছে: ${Object.keys(PROVIDERS).join(", ")}\nযেমন: fixer provider gemini`);
+                	setState({ provider: name, model: "" });
+                	const isCloud = name === "openhands";
+                	const note = isCloud ? "এখন থেকে ফিক্সের কাজ আগে OpenHands করবে" : "এখন থেকে OpenHands আগে চলবে না, এই AI দিয়েই কাজ হবে";
+                	if (apiKeyOf(name) === "") await message.reply(`⚠️ ${name} এর key সেট করা নেই — fixer key ${name} <key>`);
+                	if (task) {
+                		await message.reply(`✅ provider → ${name} (${modelOf(name)})\n${note}`);
+                		return ask({ message, event, commandName, text: task, engine: name });
+                	}
+                	return message.reply(`✅ provider → ${name} (${modelOf(name)})\n${note}${isCloud ? "" : "\n(একবারের জন্য: fixer oh <কাজ>)"}`);
+                }
 
-		if (sub === "model") {
+                if (sub === "model") {
 			if (!rest) return message.reply(`বর্তমান model: ${modelOf(providerOf())}`);
 			setState({ model: rest });
 			return message.reply(`✅ model → ${rest}`);
