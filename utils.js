@@ -120,7 +120,7 @@ function isSpamError(err) {
 		return false;
 	}
 }
-const defaultStderrClearLine = process.stderr.clearLine;
+const defaultStderrClearLine = typeof process.stderr.clearLine === "function" ? process.stderr.clearLine : () => { };
 
 
 function convertTime(miliSeconds, replaceSeconds = "s", replaceMinutes = "m", replaceHours = "h", replaceDays = "d", replaceMonths = "M", replaceYears = "y", notShowZero = false) {
@@ -217,6 +217,12 @@ class TaskQueue {
 
 function enableStderrClearLine(isEnable = true) {
 	process.stderr.clearLine = isEnable ? defaultStderrClearLine : () => { };
+}
+
+// stderr has no clearLine when output is a pipe (pm2, docker logs, nohup, > file)
+function clearStderrLine() {
+	if (typeof process.stderr.clearLine === "function")
+		process.stderr.clearLine();
 }
 
 function formatNumber(number) {
@@ -1117,6 +1123,7 @@ const utils = {
 	convertTime,
 	createOraDots,
 	defaultStderrClearLine,
+	clearStderrLine,
 	enableStderrClearLine,
 	formatNumber,
 	getExtFromAttachmentType,

@@ -6,7 +6,7 @@ const cheerio = require("cheerio");
 const { client } = global;
 
 const { configCommands } = global.GoatBot;
-const { log, loading, removeHomeDir } = global.utils;
+const { log, loading, removeHomeDir, clearStderrLine } = global.utils;
 
 function getDomain(url) {
 	const regex = /^(?:https?:\/\/)?(?:[^@\n]+@)?(?:www\.)?([^:/\n]+)/im;
@@ -325,13 +325,13 @@ function loadScripts(folder, fileName, log, configCommands, api, threadModel, us
 								loading.info("PACKAGE", `Installing ${packageName} ${spinner[count % spinner.length]}`);
 							}, 80);
 							execSync(`npm install ${packageName} --save`, { stdio: "pipe" });
-							clearInterval(wating);
-							process.stderr.clearLine();
 						}
 						catch (error) {
-							clearInterval(wating);
-							process.stderr.clearLine();
 							throw new Error(`Can't install package ${packageName}`);
+						}
+						finally {
+							clearInterval(wating);
+							clearStderrLine();
 						}
 					}
 				}

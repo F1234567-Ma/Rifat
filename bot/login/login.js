@@ -122,6 +122,7 @@ function createLine(_0x5e1f50, _0x5cc2b7 = false) {
 }
 const character = createLine();
 const clearLines = _0x10f8dc => {
+  if (typeof process.stdout.clearLine !== "function") return;
   for (let _0x592406 = 0x0; _0x592406 < _0x10f8dc; _0x592406++) {
     const _0x41f992 = _0x592406 === 0x0 ? null : -0x1;
     process.stdout.moveCursor(0x0, _0x41f992);

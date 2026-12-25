@@ -43,7 +43,7 @@ module.exports = async function (api) {
 					]
 				}
 			});
-			const defaultClearLine = process.stderr.clearLine;
+			const defaultClearLine = typeof process.stderr.clearLine === "function" ? process.stderr.clearLine : () => { };
 			process.stderr.clearLine = function () { };
 			spin.start();
 			try {
@@ -73,7 +73,7 @@ module.exports = async function (api) {
 					]
 				}
 			});
-			const defaultClearLine = process.stderr.clearLine;
+			const defaultClearLine = typeof process.stderr.clearLine === "function" ? process.stderr.clearLine : () => { };
 			process.stderr.clearLine = function () { };
 			spin.start();
 			try {
