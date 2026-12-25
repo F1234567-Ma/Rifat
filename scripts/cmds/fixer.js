@@ -32,7 +32,7 @@ const PROVIDERS = {
 		model: "gemini-3.5-flash"
 	},
 	openai: { env: ["OPENAI_API_KEY"], model: "gpt-4.1-mini", baseURL: "https://api.openai.com/v1" },
-	openrouter: { env: ["OPENROUTER_API_KEY"], model: "openai/gpt-4.1-mini", baseURL: "https://openrouter.ai/api/v1" },
+	openrouter: { env: ["OPENROUTER_API_KEY"], model: "anthropic/claude-sonnet-4.5", fallbackModels: ["z-ai/glm-5.3:free", "particle-ai/particle-1:free"], baseURL: "https://openrouter.ai/api/v1" },
 	anthropic: { env: ["ANTHROPIC_API_KEY"], model: "claude-sonnet-4-5" },
 	openhands: { env: ["OPENHANDS_CLOUD_API_KEY", "OPENHANDS_API_KEY"], model: "openhands", baseURL: "https://app.all-hands.dev" }
 };
@@ -356,6 +356,7 @@ async function geminiAttempt(key, models, history) {
 				res = await sendGemini(key, model, history);
 			} catch (e) {
 				lastError = e;
+				if (e.response?.status === 402) creditsMissing = e;
 				const status = e.response?.status;
 				if (status === 404) break;
 				if (![429, 500, 502, 503, 504].includes(status)) throw e;
@@ -432,14 +433,27 @@ async function askProvider(provider, history) {
 
 	if (provider === "gemini") return askGemini(key, model, history);
 	if (provider === "anthropic") return askAnthropic(key, model, history);
-	if (provider === "openrouter")
-		return askOpenAICompatible({
-			baseURL: PROVIDERS.openrouter.baseURL,
-			key,
-			model,
-			history,
-			extraHeaders: { "HTTP-Referer": "https://github.com/otherwarks2-dev/my_own_v3", "X-Title": `${VERSION} fixer` }
-		});
+	if (provider === "openrouter") {
+		const models = [model, ...(PROVIDERS.openrouter.fallbackModels || [])].filter(Boolean);
+		let lastError = null, creditsMissing = null;
+		for (const candidate of models) {
+			try {
+				return await askOpenAICompatible({
+					baseURL: PROVIDERS.openrouter.baseURL,
+					key,
+					model: candidate,
+					history,
+					extraHeaders: { "HTTP-Referer": "https://github.com/otherwarks2-dev/my_own_v3", "X-Title": `${VERSION} fixer` }
+				});
+			} catch (e) {
+				lastError = e;
+				if (e.response?.status === 402) creditsMissing = e;
+				// 402 no credits, 404 no provider, 429 rate limited: another model may still answer
+				if (![402, 404, 429].includes(e.response?.status)) throw e;
+			}
+		}
+		throw creditsMissing || lastError;
+	}
 	return askOpenAICompatible({ baseURL: PROVIDERS.openai.baseURL, key, model, history });
 }
 
@@ -520,18 +534,25 @@ async function pingProvider(provider) {
 			});
 			return { ok: true, note: `${Date.now() - started}ms` };
 		}
-		const base = provider === "openrouter" ? PROVIDERS.openrouter.baseURL : PROVIDERS.openai.baseURL;
-		await axios.post(`${base}/chat/completions`, {
-			model: modelOf(provider),
-			max_tokens: 16,
-			messages: [{ role: "user", content: "ping" }]
-		}, {
-			headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-			timeout: 60000
-		});
+			if (provider === "openrouter") {
+				await askProvider("openrouter", [{ role: "user", content: "ping" }]);
+				return { ok: true, note: `${Date.now() - started}ms` };
+			}
+			const base = PROVIDERS.openai.baseURL;
+			await axios.post(`${base}/chat/completions`, {
+				model: modelOf(provider),
+				max_tokens: 16,
+				messages: [{ role: "user", content: "ping" }]
+			}, {
+				headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+				timeout: 60000
+			});
 		return { ok: true, note: `${Date.now() - started}ms` };
 	} catch (e) {
-		return { ok: false, note: String(e.response?.data?.error?.message || e.message || "").slice(0, 100) };
+			const status = e.response?.status;
+			const raw = String(e.response?.data?.error?.message || e.message || "").slice(0, 90);
+			const hint = status === 402 ? "credit নেই — openrouter.ai/credits" : status === 429 ? "rate limited — একটু পরে" : raw;
+			return { ok: false, note: hint };
 	}
 }
 
@@ -1065,6 +1086,7 @@ module.exports = {
 		identityText, isIdentityQuestion, providerChain, askAI, PROVIDERS, SYSTEM, PRIORITY, VERSION, DEVELOPER,
 		askGemini, discoverGeminiModels, geminiScore, GEMINI_DEFAULT_MODELS,
 		pingProvider, doctorText, loadKeys, setKey, clearKey, keysFile,
-		askOpenHands, startOpenHandsConversation, isRepairTask, assistantText, openhandsBase
+		askOpenHands, startOpenHandsConversation, isRepairTask, assistantText, openhandsBase,
+		askProvider, askOpenAICompatible, conversationStatus
 	}
 };
