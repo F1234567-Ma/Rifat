@@ -29,7 +29,7 @@ const PRIORITY = ["anthropic", "openai", "gemini", "openrouter"];
 const PROVIDERS = {
 	gemini: {
 		env: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
-		model: "gemini-3.8-flash"
+		model: "gemini-3.5-flash"
 	},
 	openai: { env: ["OPENAI_API_KEY"], model: "gpt-4.1-mini", baseURL: "https://api.openai.com/v1" },
 	openrouter: { env: ["OPENROUTER_API_KEY"], model: "openai/gpt-4.1-mini", baseURL: "https://openrouter.ai/api/v1" },
@@ -80,14 +80,42 @@ function fixerConfig() {
 function apiKeyOf(provider) {
 	const meta = PROVIDERS[provider];
 	if (!meta) return "";
+	const fromFile = loadKeys()[provider];
+	if (fromFile) return String(fromFile);
 	const fromConfig = fixerConfig()?.keys?.[provider];
 	if (fromConfig) return String(fromConfig);
 	for (const env of meta.env) if (process.env[env]) return String(process.env[env]);
 	return provider === "gemini" ? LEGACY_GEMINI_KEY : "";
 }
 
+// keys typed in chat live in data/ which .gitignore keeps out of the repo
+function keysFile() {
+	return path.join(root(), "data", "fixer.keys.json");
+}
+
+function loadKeys() {
+	const keys = readJson(keysFile(), {});
+	return keys && typeof keys === "object" ? keys : {};
+}
+
+function setKey(provider, key) {
+	const all = loadKeys();
+	all[provider] = String(key).trim();
+	fs.ensureDirSync(path.dirname(keysFile()));
+	fs.writeFileSync(keysFile(), JSON.stringify(all, null, 2));
+	return all;
+}
+
+function clearKey(provider) {
+	const all = loadKeys();
+	delete all[provider];
+	fs.ensureDirSync(path.dirname(keysFile()));
+	fs.writeFileSync(keysFile(), JSON.stringify(all, null, 2));
+	return all;
+}
+
 function usingLegacyKey(provider) {
-	return provider === "gemini" && !fixerConfig()?.keys?.gemini && !PROVIDERS.gemini.env.some(e => process.env[e]);
+	return provider === "gemini" && !loadKeys().gemini && !fixerConfig()?.keys?.gemini && !PROVIDERS.gemini.env.some(e => process.env[e]);
 }
 
 function modelOf(provider) {
@@ -273,8 +301,8 @@ function normalize(history) {
 }
 
 const GEMINI_DEFAULT_MODELS = [
-	"gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash",
-	"gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"
+	"gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash",
+	"gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"
 ];
 
 function geminiScore(name) {
@@ -296,7 +324,7 @@ async function discoverGeminiModels(key, { force = false } = {}) {
 	const names = (res.data?.models || [])
 		.filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
 		.map(m => String(m.name || "").replace(/^models\//, ""))
-		.filter(n => /^gemini/i.test(n) && /flash/i.test(n) && !/image|tts|embedding|live|audio|native/i.test(n))
+		.filter(n => /^gemini/i.test(n) && /flash/i.test(n) && !/image|tts|embedding|live|audio|native|transcribe|computer-use|deep-research|nano-banana/i.test(n))
 		.sort((a, b) => geminiScore(b) - geminiScore(a))
 		.slice(0, 8);
 
@@ -440,6 +468,64 @@ async function askAI(history) {
 		}
 	}
 	throw new Error(`সব AI ব্যর্থ হলো → ${failures.join(" | ")}`);
+}
+
+async function pingProvider(provider) {
+	const key = apiKeyOf(provider);
+	if (!key) return { ok: false, note: "key নেই — fixer key <provider> <key>" };
+	const started = Date.now();
+	try {
+		if (provider === "gemini") {
+			const res = await axios.post(
+				`https://generativelanguage.googleapis.com/v1beta/models/${modelOf("gemini")}:generateContent`,
+				{ contents: [{ role: "user", parts: [{ text: "ping" }] }], generationConfig: { maxOutputTokens: 256 } },
+				{ headers: { "x-goog-api-key": key }, timeout: 120000 }
+			);
+			const text = (res.data?.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
+			return { ok: true, note: `${Date.now() - started}ms${text ? "" : " · thinking only"}` };
+		}
+		if (provider === "openhands") {
+			await axios.get(`${PROVIDERS.openhands.baseURL}/api/v1/users/me`, {
+				headers: { Authorization: `Bearer ${key}` },
+				timeout: 30000
+			});
+			return { ok: true, note: `${Date.now() - started}ms` };
+		}
+		if (provider === "anthropic") {
+			await axios.post("https://api.anthropic.com/v1/messages", {
+				model: modelOf("anthropic"),
+				max_tokens: 16,
+				messages: [{ role: "user", content: "ping" }]
+			}, {
+				headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
+				timeout: 60000
+			});
+			return { ok: true, note: `${Date.now() - started}ms` };
+		}
+		const base = provider === "openrouter" ? PROVIDERS.openrouter.baseURL : PROVIDERS.openai.baseURL;
+		await axios.post(`${base}/chat/completions`, {
+			model: modelOf(provider),
+			max_tokens: 16,
+			messages: [{ role: "user", content: "ping" }]
+		}, {
+			headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+			timeout: 60000
+		});
+		return { ok: true, note: `${Date.now() - started}ms` };
+	} catch (e) {
+		return { ok: false, note: String(e.response?.data?.error?.message || e.message || "").slice(0, 100) };
+	}
+}
+
+async function doctorText() {
+	const order = ["anthropic", "openai", "openrouter", "gemini", "openhands"];
+	const rows = [];
+	for (const provider of order) {
+		const result = await pingProvider(provider);
+		rows.push(`${result.ok ? "✅" : "❌"} ${provider} · ${modelOf(provider)} — ${result.note}`);
+	}
+	const working = rows.filter(r => r.startsWith("✅")).length;
+	return `🩺 𝗥𝗦 𝗔𝗜 1.0 · 𝗗𝗢𝗖𝗧𝗢𝗥\n${rows.join("\n")}\n\n${working ? `✅ ${working}টা AI কাজ করছে` : "❌ কোনো AI কাজ করছে না"}\n🔑 key বসাতে: fixer key <provider> <key>`;
 }
 
 async function delegateToOpenHands(task) {
@@ -721,8 +807,8 @@ module.exports = {
 			bn: "RS AI 1.0 — ডেভেলপার RS Rifat। লগ পড়ে কারণ বের করে বটের কোড ঠিক করে"
 		},
 		guide: {
-			en: "{pn} <problem> — diagnose and fix\n{pn} last — read the newest errors from logs/error.log and fix\n{pn} <file.js> <what to do> — patch one file\n{pn} auto <problem> — apply the fix without asking\n{pn} apply — (reply to my answer) save the files\n{pn} undo — restore the last saved set\n{pn} check <file.js> — syntax check\n{pn} provider <gemini|openai|openrouter|anthropic|openhands> | model <name> | models\n{pn} openhands <task> — hand the job to an OpenHands cloud conversation\n{pn} about — who built RS AI 1.0\n{pn} status — providers, keys, backups",
-			bn: "{pn} <সমস্যা> — সমস্যা বুঝে ফিক্স দেয়\n{pn} last — logs/error.log এর নতুন এরর পড়ে ফিক্স করে\n{pn} <file.js> <কী করতে হবে> — এক ফাইল প্যাচ\n{pn} auto <সমস্যা> — জিজ্ঞেস না করে সরাসরি সেভ\n{pn} apply — (উত্তরে reply) ফাইল সেভ\n{pn} undo — শেষ সেভ ফিরিয়ে আনে\n{pn} check <file.js> — সিনট্যাক্স চেক\n{pn} provider / model — AI বদল\n{pn} models — Gemini key দিয়ে কোন মডেল চলে\n{pn} openhands <কাজ> — OpenHands ক্লাউডে কাজ পাঠায়\n{pn} about — RS AI 1.0 কে বানিয়েছে\n{pn} status — সব অবস্থা"
+			en: "{pn} <problem> — diagnose and fix\n{pn} last — read the newest errors from logs/error.log and fix\n{pn} <file.js> <what to do> — patch one file\n{pn} auto <problem> — apply the fix without asking\n{pn} apply — (reply to my answer) save the files\n{pn} undo — restore the last saved set\n{pn} check <file.js> — syntax check\n{pn} provider <gemini|openai|openrouter|anthropic|openhands> | model <name> | models\n{pn} doctor — live test every provider\n{pn} key <provider> <key> — store a key from chat (kept in data/, never in git)\n{pn} openhands <task> — hand the job to an OpenHands cloud conversation\n{pn} about — who built RS AI 1.0\n{pn} status — providers, keys, backups",
+			bn: "{pn} <সমস্যা> — সমস্যা বুঝে ফিক্স দেয়\n{pn} last — logs/error.log এর নতুন এরর পড়ে ফিক্স করে\n{pn} <file.js> <কী করতে হবে> — এক ফাইল প্যাচ\n{pn} auto <সমস্যা> — জিজ্ঞেস না করে সরাসরি সেভ\n{pn} apply — (উত্তরে reply) ফাইল সেভ\n{pn} undo — শেষ সেভ ফিরিয়ে আনে\n{pn} check <file.js> — সিনট্যাক্স চেক\n{pn} provider / model — AI বদল\n{pn} models — Gemini key দিয়ে কোন মডেল চলে\n{pn} doctor — সব AI লাইভ টেস্ট\n{pn} key <provider> <key> — চ্যাট থেকেই key বসাও\n{pn} openhands <কাজ> — OpenHands ক্লাউডে কাজ পাঠায়\n{pn} about — RS AI 1.0 কে বানিয়েছে\n{pn} status — সব অবস্থা"
 		}
 	},
 
@@ -764,6 +850,25 @@ module.exports = {
 			} catch (e) {
 				return message.reply(`❌ ${e.response?.data?.error?.message || e.message}`);
 			}
+		}
+
+		if (sub === "doctor") {
+			await message.reply("🩺 একটু সময় লাগবে, সব AI টেস্ট করছি...");
+			return message.reply(await doctorText());
+		}
+
+		if (sub === "key") {
+			const provider = String(args[1] || "").toLowerCase();
+			const value = args.slice(2).join(" ").trim();
+			if (!PROVIDERS[provider]) return message.reply(`❌ provider হবে: ${Object.keys(PROVIDERS).join(", ")}`);
+			if (!value) return message.reply(`ব্যবহার: fixer key ${provider} <key>`);
+			if (/^(clear|delete|remove|মুছো)$/i.test(value)) {
+				clearKey(provider);
+				return message.reply(`🗑️ ${provider} key মুছে ফেলা হয়েছে`);
+			}
+			setKey(provider, value);
+			Promise.resolve(message.unsend?.(event.messageID)).catch(() => { });
+			return message.reply(`✅ ${provider} key সেভ হয়েছে — data/fixer.keys.json (git-এ যাবে না)\n🧪 টেস্ট: fixer doctor`);
 		}
 
 		if (sub === "undo") {
@@ -831,6 +936,7 @@ module.exports = {
 		resolveTarget, parseFiles, syntaxError, applyFiles, undoLast, undoOne,
 		recentErrors, extractPaths, buildPrompt, apiKeyOf, modelOf, providerOf, statusText,
 		identityText, isIdentityQuestion, providerChain, askAI, PROVIDERS, SYSTEM, PRIORITY, VERSION, DEVELOPER,
-		askGemini, discoverGeminiModels, geminiScore, GEMINI_DEFAULT_MODELS
+		askGemini, discoverGeminiModels, geminiScore, GEMINI_DEFAULT_MODELS,
+		pingProvider, doctorText, loadKeys, setKey, clearKey, keysFile
 	}
 };

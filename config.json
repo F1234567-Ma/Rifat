@@ -194,6 +194,6 @@
       "anthropic": "",
       "openhands": ""
     },
-    "notes": "AI providers for the fixer command. Empty key = fall back to env (GEMINI_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, ANTHROPIC_API_KEY, OPENHANDS_CLOUD_API_KEY). repository is used by `fixer openhands` to hand the job to a cloud conversation."
+    "notes": "AI providers for RS AI 1.0. Do not edit keys here by hand: type *fixer key <provider> <key> in chat, it stores them in data/fixer.keys.json which git ignores. Empty key falls back to env (GEMINI_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, ANTHROPIC_API_KEY, OPENHANDS_CLOUD_API_KEY). *fixer doctor live-tests every provider. repository is used by *fixer openhands to hand the job to a cloud conversation."
   }
 }
