@@ -24,7 +24,7 @@ const LEGACY_GEMINI_KEY = "AQ.Ab8RN6InTYLj7Rxxg08Nmnid88OKHKn0FpZnuUcemPreFKPwiw
 const VERSION = "RS AI 1.0";
 const DEVELOPER = "RS Rifat";
 // Claude first, then ChatGPT, then Gemini; OpenRouter only when a key exists
-const PRIORITY = ["anthropic", "openai", "gemini", "openrouter"];
+const PRIORITY = ["anthropic", "openai", "gemini"];
 
 const PROVIDERS = {
 	gemini: {
@@ -666,7 +666,7 @@ async function conversationStatus(conversationId) {
 
 async function askOpenHands(task, { waitMs = 300000, settleMs = 30000 } = {}) {
 	// the cloud agent has no idea about our reply format unless we spell it out
-	const brief = `${SYSTEM}\n\n--- কাজ ---\n${task}\n\n--- ফরম্যাট ---\nফাইল বদলালে পুরো ফাইলটা অবশ্যই <<<FILE path>>> ... <<<END>>> ব্লকে দাও, markdown fence দিও না।`;
+    const brief = `${SYSTEM}\n\n--- কাজ ---\n${task}\n\n--- ফরম্যাট ---\nকম কথা, বেশি কাজ: সর্বোচ্চ ২ লাইন ব্যাখ্যা, তারপর সরাসরি ফাইল। ফাইল বদলালে পুরো ফাইলটা অবশ্যই <<<FILE path>>> ... <<<END>>> ব্লকে দাও, markdown fence দিও না।`;
 	const { conversationId, url } = await startOpenHandsConversation(brief);
 	const base = openhandsBase();
 	const deadline = Date.now() + waitMs;
