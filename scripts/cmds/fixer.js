@@ -970,6 +970,7 @@ ${lines.join("\n")}
 🔗 হবে এই ক্রমে: ${order.length ? order.join(" → ") : "কোনো key নেই"}
 🧑‍💻 openhands-first: ${cloudFirst ? `on · ${Number(fixerConfig()?.openhandsWaitSeconds) || 240}s` : "off"}
 🎯 একবারের জন্য: fixer oh|gemini|claude|gpt <কাজ>
+📌 যেমন: fixer provider gemini | fixer oh money.js এর error ঠিক করো
 📋 বদলাতে: fixer provider <name> | fixer model <name>
 🗂 ব্যাকআপ: ${backups ? `${backups} সেট` : "নেই"}`;
 }
@@ -1017,7 +1018,7 @@ module.exports = {
 		},
 		guide: {
 			en: "{pn} <problem> — diagnose and fix\n{pn} last — read the newest errors from logs/error.log and fix\n{pn} <file.js> <what to do> — patch one file\n{pn} auto <problem> — apply the fix without asking\n{pn} apply — (reply to my answer) save the files\n{pn} undo — restore the last saved set\n{pn} check <file.js> — syntax check\n{pn} provider <gemini|openai|openrouter|anthropic|openhands> | model <name> | models\n{pn} doctor — live test every provider\n{pn} key <provider> <key> — store a key from chat (kept in data/, never in git)\n{pn} oh|gemini|claude|gpt <task> — run this one job on that engine\n{pn} delegate <task> — just start an OpenHands conversation, no save\n{pn} about — who built RS AI 1.0\n{pn} status — providers, keys, backups\nSaves stay on this host — nothing is pushed to GitHub",
-			bn: "{pn} <সমস্যা> — সমস্যা বুঝে ফিক্স দেয়\n{pn} last — logs/error.log এর নতুন এরর পড়ে ফিক্স করে\n{pn} <file.js> <কী করতে হবে> — এক ফাইল প্যাচ\n{pn} auto <সমস্যা> — জিজ্ঞেস না করে সরাসরি সেভ\n{pn} apply — (উত্তরে reply) ফাইল সেভ\n{pn} undo — শেষ সেভ ফিরিয়ে আনে\n{pn} check <file.js> — সিনট্যাক্স চেক\n{pn} provider / model — AI বদল\n{pn} models — Gemini key দিয়ে কোন মডেল চলে\n{pn} doctor — সব AI লাইভ টেস্ট\n{pn} key <provider> <key> — চ্যাট থেকেই key বসাও\n{pn} oh|gemini|claude|gpt <কাজ> — শুধু এই কাজটা ওই AI দিয়ে করাবে\n{pn} delegate <কাজ> — শুধু OpenHands conversation খুলে লিংক দেয়, সেভ করে না\n{pn} about — RS AI 1.0 কে বানিয়েছে\n{pn} status — সব অবস্থা\n🔒 ফিক্স শুধু এই সার্ভারে সেভ হয় — GitHub-এ পুশ হয় না"
+			bn: "{pn} <সমস্যা> — সমস্যা বুঝে ফিক্স দেয়\n{pn} last — logs/error.log এর নতুন এরর পড়ে ফিক্স করে\n{pn} <file.js> <কী করতে হবে> — এক ফাইল প্যাচ\n{pn} auto <সমস্যা> — জিজ্ঞেস না করে সরাসরি সেভ\n{pn} apply — (উত্তরে reply) ফাইল সেভ\n{pn} undo — শেষ সেভ ফিরিয়ে আনে\n{pn} check <file.js> — সিনট্যাক্স চেক\n{pn} provider / model — AI বদল\n{pn} provider gemini → এখন থেকে Gemini কাজ করবে (claude/gpt লিখলে ওটার নাম দাও)\n{pn} provider openhands → এখন থেকে আগে OpenHands, পরে অন্য AI\n{pn} models — Gemini key দিয়ে কোন মডেল চলে\n{pn} doctor — সব AI লাইভ টেস্ট\n{pn} key <provider> <key> — চ্যাট থেকেই key বসাও\n{pn} oh|gemini|claude|gpt <কাজ> — শুধু এই কাজটা ওই AI দিয়ে করাবে\n   যেমন: {pn} gemini money.js এর error ঠিক করো\n{pn} delegate <কাজ> — শুধু OpenHands conversation খুলে লিংক দেয়, সেভ করে না\n{pn} about — RS AI 1.0 কে বানিয়েছে\n{pn} status — সব অবস্থা\n🔒 ফিক্স শুধু এই সার্ভারে সেভ হয় — GitHub-এ পুশ হয় না"
 		}
 	},
 
