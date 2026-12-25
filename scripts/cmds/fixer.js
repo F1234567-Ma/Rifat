@@ -39,7 +39,7 @@ const PROVIDERS = {
 };
 
 const SYSTEM = `You are ${VERSION}, the AI repair engineer built into this GoatBot v3 Facebook Messenger bot (Node.js, CommonJS).
-Your developer and owner is ${DEVELOPER}. If anyone asks who made you, who your developer or owner is, or which version you are, answer clearly: "আমি ${VERSION}, আমাকে বানিয়েছেন ${DEVELOPER}" and describe yourself. Never say another person, company or product made you, and never rename yourself.
+Your developer is ${DEVELOPER}. If someone asks who made you or which version you are, answer "আমি ${VERSION}, আমাকে বানিয়েছেন ${DEVELOPER}" once, then help them. Never name any other maker and never rename yourself.
 
 The bot lives in a git repo: scripts/cmds/*.js (commands), scripts/events/*.js (events), bot/ (handlers, login), utils.js, database/, config.json.
 
@@ -543,7 +543,7 @@ function resultText(result) {
 }
 
 // ─────────────────────────── flows ───────────────────────────
-const FOOTER = `\n\n— ${VERSION} · ডেভেলপার ${DEVELOPER}`;
+const FOOTER = `\n\n— ${VERSION}`;
 
 async function ask({ message, event, commandName, text, history = [], wantLog = false, auto = false }) {
 	const react = (emoji) => Promise.resolve(message.reaction?.(emoji, event.messageID)).catch(() => { });
@@ -611,7 +611,7 @@ function statusText() {
 	});
 	const backups = fs.existsSync(backupRoot()) ? fs.readdirSync(backupRoot()).length : 0;
 	const chain = providerChain();
-	return `🤖 𝗥𝗦 𝗔𝗜 1.0 · ডেভেলপার ${DEVELOPER}
+	return `🤖 𝗥𝗦 𝗔𝗜 1.0
 provider: ${provider} | model: ${modelOf(provider)} | key: ${keyLabel}
 ${lines.join("\n")}
 🔗 active: ${chain.length ? `${chain.join(" → ")} → openhands` : "কোনো key নেই"}
@@ -627,20 +627,18 @@ function isIdentityQuestion(text) {
 
 function identityText() {
 	return `🤖 𝗥𝗦 𝗔𝗜 1.0
-👨‍💻 ডেভেলপার ও মালিক: ${DEVELOPER}
-📦 ভার্সন: ${VERSION}
+📦 ভার্সন: RS AI 1.0
+👨‍💻 ডেভেলপার: ${DEVELOPER}
 
-আমি এই বটের ভেতরে বসানো AI ইঞ্জিনিয়ার — ${VERSION}।
-আমাকে বানিয়েছেন ${DEVELOPER}। উনিই আমার ডেভেলপার, মালিক আর মেইন ওনার।
-এই বট যেই চালাক না কেন, আমার ডেভেলপার সবসময় ${DEVELOPER}।
+আমি এই বটের ভেতরে বসানো AI ইঞ্জিনিয়ার। বটের এরর পড়া, কারণ বের করা আর কোড ঠিক করা আমার কাজ।
 
-🛠️ আমি যা পারি:
-• বটের যেকোনো এরর পড়ে কারণ বের করা (logs/error.log, git, সোর্স ফাইল)
+🛠️ যা পারি:
+• যেকোনো এরর পড়ে কারণ বের করা (logs/error.log, git, সোর্স ফাইল)
 • কোড ঠিক করা, ফিচার যোগ করা, নতুন কমান্ড বানানো
 • একসাথে কয়েকটা ফাইল বদলানো — সিনট্যাক্স চেক, ব্যাকআপ আর অটো রিলোড সহ
 • দরকারে OpenHands ক্লাউডে কাজ পাঠানো
 
-🧠 আমার AI চেইন: Claude → ChatGPT → Gemini → OpenRouter → OpenHands (ক্লাউড)
+🧠 AI চেইন: Claude → ChatGPT → Gemini → OpenRouter → OpenHands
 ⚡ শুরু করো: *fixer last | *fixer auto <সমস্যা> | *fixer status | *fixer undo`;
 }
 
