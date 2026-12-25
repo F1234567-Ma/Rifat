@@ -626,18 +626,20 @@ function isIdentityQuestion(text) {
 }
 
 function identityText() {
-	return `🤖 𝗥𝗦 𝗔𝗜 1.0
-📦 ভার্সন: RS AI 1.0
-👨‍💻 ডেভেলপার: ${DEVELOPER}
+	return `╭━━━ 🤖 𝗥𝗦 𝗔𝗜 1.0 ━━━
+┃ 📦 ভার্সন : RS AI 1.0
+┃ 👨‍💻 ডেভেলপার : ${DEVELOPER}
+┃ ✨ আমাকে বানিয়েছেন ${DEVELOPER}
+╰━━━━━━━━━━━━━━━━
 
 আমি এই বটের ভেতরে বসানো AI ইঞ্জিনিয়ার। বটের এরর পড়া, কারণ বের করা আর কোড ঠিক করা আমার কাজ।
 
-• যেকোনো এরর পড়ে কারণ বের করা (logs/error.log, git, সোর্স ফাইল)
+• যেকোনো এরর পড়ে কারণ বের করা — logs/error.log, git, সোর্স ফাইল
 • কোড ঠিক করা, ফিচার যোগ করা, নতুন কমান্ড বানানো
 • একসাথে কয়েকটা ফাইল বদলানো — সিনট্যাক্স চেক, ব্যাকআপ আর অটো রিলোড সহ
 • দরকারে OpenHands ক্লাউডে কাজ পাঠানো
 
-🧠 AI চেইন: Claude → ChatGPT → Gemini → OpenRouter → OpenHands`;
+🧠 AI চেইন : Claude → ChatGPT → Gemini → OpenRouter → OpenHands`;
 }
 
 module.exports = {
