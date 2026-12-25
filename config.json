@@ -192,10 +192,11 @@
       "openai": "",
       "openrouter": "",
       "anthropic": "",
-      "openhands": ""
+      "openhands": "sk-oh-aIYhdLPLdQaJwHUZYg5iCEi5mqCZlmET"
     },
-    "notes": "AI providers for RS AI 1.0. Do not edit keys here by hand: type *fixer key <provider> <key> in chat, it stores them in data/fixer.keys.json which git ignores. Empty key falls back to env (GEMINI_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, ANTHROPIC_API_KEY, OPENHANDS_CLOUD_API_KEY). *fixer doctor live-tests every provider. repository is used by *fixer openhands to hand the job to a cloud conversation.",
+    "notes": "AI providers for RS AI 1.0. OpenHands runs first on real repair jobs (openhandsFirst), then Claude, Gemini, OpenAI. openhandsUseRepo=false keeps the cloud conversation in a scratch workspace and sends the file/error context in the prompt; set it to true only after the OpenHands account has GitHub connected. openhandsWaitSeconds is the maximum wait before falling back. Keys: type *fixer key <provider> <key> (stored in data/fixer.keys.json, git-ignored) or fill keys here. *fixer doctor live-tests everything.",
     "openhandsFirst": true,
-    "openhandsWaitSeconds": 240
+    "openhandsWaitSeconds": 300,
+    "openhandsUseRepo": false
   }
 }

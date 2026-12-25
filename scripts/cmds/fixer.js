@@ -562,7 +562,7 @@ async function resolveConversationId(startData, title) {
 				headers: openhandsHeaders(),
 				timeout: 30000
 			});
-			const item = (poll.data?.items || [])[0];
+			const item = Array.isArray(poll.data) ? poll.data[0] : (poll.data?.items || [])[0] || poll.data;
 			if (item?.app_conversation_id) return item.app_conversation_id;
 			if (["ERROR", "FAILED"].includes(item?.status)) throw new Error(`OpenHands শুরু হয়নি — ${item.detail || item.status}`);
 		} catch (e) {
@@ -589,7 +589,8 @@ async function startOpenHandsConversation(task) {
 	if (!apiKeyOf("openhands")) throw new Error("OpenHands key নেই — *fixer key openhands <key>");
 
 	const base = openhandsBase();
-	const repo = fixerConfig()?.repository;
+	// attaching the repo needs a GitHub connection on the OpenHands account, so it is opt-in
+	const repo = fixerConfig()?.openhandsUseRepo ? fixerConfig()?.repository : "";
 	const title = `RS AI: ${String(task).replace(/\s+/g, " ").slice(0, 60)}`;
 	const body = {
 		initial_message: { content: [{ type: "text", text: String(task) }] },
@@ -609,18 +610,46 @@ async function startOpenHandsConversation(task) {
 }
 
 function assistantText(event) {
-	if (event?.source !== "assistant") return "";
-	const message = event.message || event.llm_message || event;
+	// the cloud agent reports itself as "agent"; older builds used "assistant"
+	if (!["agent", "assistant"].includes(event?.source)) return "";
+	if (event?.kind && !/MessageEvent/.test(event.kind)) return "";
+	const message = event.llm_message || event.message || event;
 	const content = message?.content;
 	if (Array.isArray(content)) return content.map(part => part?.text || "").join("").trim();
 	return typeof content === "string" ? content.trim() : "";
 }
 
-async function askOpenHands(task, { waitMs = 240000 } = {}) {
-	const { conversationId, url } = await startOpenHandsConversation(task);
+async function conversationStatus(conversationId) {
+	const base = openhandsBase();
+	try {
+		const byId = await axios.get(`${base}/api/v1/app-conversations`, {
+			params: { ids: conversationId },
+			headers: openhandsHeaders(),
+			timeout: 30000
+		});
+		const record = (byId.data?.items || [])[0];
+		if (record) return String(record.execution_status || record.sandbox_status || "").toLowerCase();
+	} catch { /* fall through to search */ }
+	try {
+		const search = await axios.get(`${base}/api/v1/app-conversations/search`, {
+			params: { limit: 10 },
+			headers: openhandsHeaders(),
+			timeout: 30000
+		});
+		const record = (search.data?.items || []).find(c => c.id === conversationId);
+		if (record) return String(record.execution_status || record.sandbox_status || "").toLowerCase();
+	} catch { /* status is only a hint */ }
+	return "";
+}
+
+async function askOpenHands(task, { waitMs = 300000, settleMs = 30000 } = {}) {
+	// the cloud agent has no idea about our reply format unless we spell it out
+	const brief = `${SYSTEM}\n\n--- কাজ ---\n${task}\n\n--- ফরম্যাট ---\nফাইল বদলালে পুরো ফাইলটা অবশ্যই <<<FILE path>>> ... <<<END>>> ব্লকে দাও, markdown fence দিও না।`;
+	const { conversationId, url } = await startOpenHandsConversation(brief);
 	const base = openhandsBase();
 	const deadline = Date.now() + waitMs;
 	let answer = "";
+	let stableSince = 0;
 
 	while (Date.now() < deadline) {
 		try {
@@ -629,22 +658,16 @@ async function askOpenHands(task, { waitMs = 240000 } = {}) {
 				headers: openhandsHeaders(),
 				timeout: 30000
 			});
-			for (const event of events.data?.items || []) {
-				const text = assistantText(event);
-				if (text) { answer = text; break; }
+			const latest = (events.data?.items || []).map(assistantText).find(Boolean) || "";
+			if (latest && latest !== answer) {
+				answer = latest;
+				stableSince = Date.now();
 			}
 		} catch { /* keep polling */ }
 
-		try {
-			const conv = await axios.get(`${base}/api/v1/app-conversations`, {
-				params: { ids: conversationId },
-				headers: openhandsHeaders(),
-				timeout: 30000
-			});
-			const item = (conv.data?.items || [])[0] || {};
-			const status = String(item.execution_status || item.sandbox_status || "").toLowerCase();
-			if (answer && ["finished", "idle", "stopped", "error", "failed"].includes(status)) break;
-		} catch { /* keep polling */ }
+		const status = await conversationStatus(conversationId);
+		const finished = ["finished", "idle", "stopped", "error", "failed"].includes(status);
+		if (answer && (finished || Date.now() - stableSince > settleMs)) return { text: answer, url, conversationId };
 
 		await new Promise(r => setTimeout(r, 6000));
 	}
