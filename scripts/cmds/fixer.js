@@ -29,8 +29,7 @@ const PRIORITY = ["anthropic", "openai", "gemini", "openrouter"];
 const PROVIDERS = {
 	gemini: {
 		env: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
-		model: "gemini-2.5-flash",
-		fallbackModels: ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+		model: "gemini-3.8-flash"
 	},
 	openai: { env: ["OPENAI_API_KEY"], model: "gpt-4.1-mini", baseURL: "https://api.openai.com/v1" },
 	openrouter: { env: ["OPENROUTER_API_KEY"], model: "openai/gpt-4.1-mini", baseURL: "https://openrouter.ai/api/v1" },
@@ -273,10 +272,41 @@ function normalize(history) {
 	return history.map(m => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content ?? "") }));
 }
 
-async function askGemini(key, model, history) {
-	const models = [...new Set([model, ...(PROVIDERS.gemini.fallbackModels || [])])];
-	const send = (m) => axios.post(
-		`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,
+const GEMINI_DEFAULT_MODELS = [
+	"gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash",
+	"gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"
+];
+
+function geminiScore(name) {
+	const version = parseFloat((name.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || "0");
+	return version - (/lite/i.test(name) ? 0.5 : 0) - (/pro/i.test(name) ? 0.1 : 0);
+}
+
+// Gemini retires model names often, so ask the API what this key can really use
+async function discoverGeminiModels(key, { force = false } = {}) {
+	const state = getState();
+	const fresh = state.geminiModelsAt && Date.now() - state.geminiModelsAt < 6 * 60 * 60 * 1000;
+	if (!force && fresh && Array.isArray(state.geminiModels) && state.geminiModels.length)
+		return state.geminiModels;
+
+	const res = await axios.get("https://generativelanguage.googleapis.com/v1beta/models", {
+		headers: { "x-goog-api-key": key },
+		timeout: 30000
+	});
+	const names = (res.data?.models || [])
+		.filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+		.map(m => String(m.name || "").replace(/^models\//, ""))
+		.filter(n => /^gemini/i.test(n) && /flash/i.test(n) && !/image|tts|embedding|live|audio|native/i.test(n))
+		.sort((a, b) => geminiScore(b) - geminiScore(a))
+		.slice(0, 8);
+
+	setState({ geminiModels: names, geminiModelsAt: Date.now() });
+	return names;
+}
+
+function sendGemini(key, model, history) {
+	return axios.post(
+		`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
 		{
 			systemInstruction: { parts: [{ text: SYSTEM }] },
 			contents: normalize(history).map(msg => ({
@@ -287,12 +317,14 @@ async function askGemini(key, model, history) {
 		},
 		{ headers: { "x-goog-api-key": key }, timeout: 300000 }
 	);
+}
 
+async function geminiAttempt(key, models, history) {
 	let res, lastError;
-	for (const m of models) {
+	for (const model of models) {
 		for (let attempt = 0; attempt < 2 && !res; attempt++) {
 			try {
-				res = await send(m);
+				res = await sendGemini(key, model, history);
 			} catch (e) {
 				lastError = e;
 				const status = e.response?.status;
@@ -301,9 +333,34 @@ async function askGemini(key, model, history) {
 				await new Promise(r => setTimeout(r, 2000 * (attempt + 1)));
 			}
 		}
-		if (res) break;
+		if (res) return { res, lastError };
 	}
-	if (!res) throw lastError || new Error("Gemini কোনো উত্তর দেয়নি");
+	return { res, lastError };
+}
+
+function geminiError(lastError) {
+	const detail = lastError?.response?.data?.error?.message || lastError?.message || "অজানা এরর";
+	if (lastError?.response?.status === 404)
+		return `Gemini মডেল পাওয়া যায়নি → ${detail}\n*fixer models দিয়ে দেখো কোন মডেল আছে, তারপর *fixer model <নাম>`;
+	return detail;
+}
+
+async function askGemini(key, model, history) {
+	let known = [];
+	try { known = await discoverGeminiModels(key); } catch { /* offline: rely on the defaults */ }
+
+	const first = [...new Set([model, ...known, ...GEMINI_DEFAULT_MODELS])].filter(Boolean);
+	let { res, lastError } = await geminiAttempt(key, first, history);
+
+	if (!res) {
+		try {
+			const live = await discoverGeminiModels(key, { force: true });
+			const retry = live.filter(m => !first.includes(m));
+			if (retry.length) ({ res, lastError } = await geminiAttempt(key, retry, history));
+		} catch { /* keep the first error */ }
+	}
+
+	if (!res) throw new Error(geminiError(lastError));
 
 	const candidate = res.data.candidates?.[0];
 	if (candidate?.finishReason === "MAX_TOKENS") throw new Error("উত্তর বড় হয়ে কেটে গেছে, ছোট করে আবার বলো");
@@ -597,7 +654,10 @@ async function ask({ message, event, commandName, text, history = [], wantLog = 
 			} catch { /* fall through to the plain error */ }
 		}
 		await react("❌");
-		await message.reply(`❌ ${e.response?.data?.error?.message || e.message}${FOOTER}`);
+		const hint = apiKeyOf("anthropic") || apiKeyOf("openai")
+			? ""
+			: "\n💡 Claude বা GPT key বসালে (config.json → fixer.keys.anthropic / openai) এরর অনেক কম হবে";
+		await message.reply(`❌ ${e.response?.data?.error?.message || e.message}${hint}${FOOTER}`);
 	}
 }
 
@@ -661,8 +721,8 @@ module.exports = {
 			bn: "RS AI 1.0 — ডেভেলপার RS Rifat। লগ পড়ে কারণ বের করে বটের কোড ঠিক করে"
 		},
 		guide: {
-			en: "{pn} <problem> — diagnose and fix\n{pn} last — read the newest errors from logs/error.log and fix\n{pn} <file.js> <what to do> — patch one file\n{pn} auto <problem> — apply the fix without asking\n{pn} apply — (reply to my answer) save the files\n{pn} undo — restore the last saved set\n{pn} check <file.js> — syntax check\n{pn} provider <gemini|openai|openrouter|anthropic|openhands> | model <name>\n{pn} openhands <task> — hand the job to an OpenHands cloud conversation\n{pn} about — who built RS AI 1.0\n{pn} status — providers, keys, backups",
-			bn: "{pn} <সমস্যা> — সমস্যা বুঝে ফিক্স দেয়\n{pn} last — logs/error.log এর নতুন এরর পড়ে ফিক্স করে\n{pn} <file.js> <কী করতে হবে> — এক ফাইল প্যাচ\n{pn} auto <সমস্যা> — জিজ্ঞেস না করে সরাসরি সেভ\n{pn} apply — (উত্তরে reply) ফাইল সেভ\n{pn} undo — শেষ সেভ ফিরিয়ে আনে\n{pn} check <file.js> — সিনট্যাক্স চেক\n{pn} provider / model — AI বদল\n{pn} openhands <কাজ> — OpenHands ক্লাউডে কাজ পাঠায়\n{pn} about — RS AI 1.0 কে বানিয়েছে\n{pn} status — সব অবস্থা"
+			en: "{pn} <problem> — diagnose and fix\n{pn} last — read the newest errors from logs/error.log and fix\n{pn} <file.js> <what to do> — patch one file\n{pn} auto <problem> — apply the fix without asking\n{pn} apply — (reply to my answer) save the files\n{pn} undo — restore the last saved set\n{pn} check <file.js> — syntax check\n{pn} provider <gemini|openai|openrouter|anthropic|openhands> | model <name> | models\n{pn} openhands <task> — hand the job to an OpenHands cloud conversation\n{pn} about — who built RS AI 1.0\n{pn} status — providers, keys, backups",
+			bn: "{pn} <সমস্যা> — সমস্যা বুঝে ফিক্স দেয়\n{pn} last — logs/error.log এর নতুন এরর পড়ে ফিক্স করে\n{pn} <file.js> <কী করতে হবে> — এক ফাইল প্যাচ\n{pn} auto <সমস্যা> — জিজ্ঞেস না করে সরাসরি সেভ\n{pn} apply — (উত্তরে reply) ফাইল সেভ\n{pn} undo — শেষ সেভ ফিরিয়ে আনে\n{pn} check <file.js> — সিনট্যাক্স চেক\n{pn} provider / model — AI বদল\n{pn} models — Gemini key দিয়ে কোন মডেল চলে\n{pn} openhands <কাজ> — OpenHands ক্লাউডে কাজ পাঠায়\n{pn} about — RS AI 1.0 কে বানিয়েছে\n{pn} status — সব অবস্থা"
 		}
 	},
 
@@ -691,6 +751,19 @@ module.exports = {
 			if (!rest) return message.reply(`বর্তমান model: ${modelOf(providerOf())}`);
 			setState({ model: rest });
 			return message.reply(`✅ model → ${rest}`);
+		}
+
+		if (sub === "models") {
+			const key = apiKeyOf("gemini");
+			if (!key) return message.reply("❌ Gemini key নেই");
+			try {
+				const live = await discoverGeminiModels(key, { force: true });
+				if (!live.length) return message.reply("❌ এই key দিয়ে কোনো Gemini flash মডেল পাওয়া যায়নি");
+				const current = modelOf("gemini");
+				return message.reply(`🧩 Gemini মডেল\n${live.map(m => `${m === current ? "👉" : "  "} ${m}`).join("\n")}\n\nবদলাতে: fixer model <নাম>`);
+			} catch (e) {
+				return message.reply(`❌ ${e.response?.data?.error?.message || e.message}`);
+			}
 		}
 
 		if (sub === "undo") {
@@ -757,6 +830,7 @@ module.exports = {
 	_internals: {
 		resolveTarget, parseFiles, syntaxError, applyFiles, undoLast, undoOne,
 		recentErrors, extractPaths, buildPrompt, apiKeyOf, modelOf, providerOf, statusText,
-		identityText, isIdentityQuestion, providerChain, askAI, PROVIDERS, SYSTEM, PRIORITY, VERSION, DEVELOPER
+		identityText, isIdentityQuestion, providerChain, askAI, PROVIDERS, SYSTEM, PRIORITY, VERSION, DEVELOPER,
+		askGemini, discoverGeminiModels, geminiScore, GEMINI_DEFAULT_MODELS
 	}
 };
