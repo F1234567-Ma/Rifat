@@ -185,7 +185,7 @@
     "notes": "MiraX AI API key. Get it from Telegram @miraxAi_bot."
   },
   "fixer": {
-    "provider": "gemini",
+    "provider": "anthropic",
     "repository": "otherwarks2-dev/my_own_v3",
     "keys": {
       "gemini": "",

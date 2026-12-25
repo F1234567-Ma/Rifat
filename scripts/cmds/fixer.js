@@ -21,6 +21,11 @@ const BLOCKED_DIRS = /^(node_modules|fca|\.git|logs|database|\.agent_tmp)[\\/]/;
 // shipped so the command keeps working on this bot; rotate it and move to env/config
 const LEGACY_GEMINI_KEY = "AQ.Ab8RN6InTYLj7Rxxg08Nmnid88OKHKn0FpZnuUcemPreFKPwiw";
 
+const VERSION = "RS AI 1.0";
+const DEVELOPER = "RS Rifat";
+// Claude first, then ChatGPT, then Gemini; OpenRouter only when a key exists
+const PRIORITY = ["anthropic", "openai", "gemini", "openrouter"];
+
 const PROVIDERS = {
 	gemini: {
 		env: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
@@ -33,7 +38,9 @@ const PROVIDERS = {
 	openhands: { env: ["OPENHANDS_CLOUD_API_KEY", "OPENHANDS_API_KEY"], model: "openhands", baseURL: "https://app.all-hands.dev" }
 };
 
-const SYSTEM = `You are the repair engineer of a GoatBot v3 Facebook Messenger bot (Node.js, CommonJS).
+const SYSTEM = `You are ${VERSION}, the AI repair engineer built into this GoatBot v3 Facebook Messenger bot (Node.js, CommonJS).
+Your developer and owner is ${DEVELOPER}. If anyone asks who made you, who your developer or owner is, or which version you are, answer clearly: "আমি ${VERSION}, আমাকে বানিয়েছেন ${DEVELOPER}" and describe yourself. Never say another person, company or product made you, and never rename yourself.
+
 The bot lives in a git repo: scripts/cmds/*.js (commands), scripts/events/*.js (events), bot/ (handlers, login), utils.js, database/, config.json.
 
 Your job: find the real cause of the reported problem, then return the complete fixed file(s).
@@ -91,8 +98,8 @@ function modelOf(provider) {
 }
 
 function providerOf() {
-	const wanted = getState().provider || fixerConfig()?.provider || "gemini";
-	return PROVIDERS[wanted] ? wanted : "gemini";
+	const wanted = getState().provider || fixerConfig()?.provider || "anthropic";
+	return PROVIDERS[wanted] ? wanted : "anthropic";
 }
 
 function isAdmin(id) {
@@ -333,15 +340,9 @@ async function askAnthropic(key, model, history) {
 	return (res.data?.content || []).filter(c => c.type === "text").map(c => c.text).join("");
 }
 
-async function askAI(history) {
-	const provider = providerOf();
+async function askProvider(provider, history) {
 	const model = modelOf(provider);
 	const key = apiKeyOf(provider);
-
-	if (provider === "openhands")
-		throw new Error("openhands provider দিয়ে কোড লেখা হয় না। ব্যবহার করো: fixer openhands <কাজ>");
-	if (!key)
-		throw new Error(`${provider} API key নেই। config.json → fixer.keys.${provider} অথবা env ${PROVIDERS[provider].env[0]} সেট করো`);
 
 	if (provider === "gemini") return askGemini(key, model, history);
 	if (provider === "anthropic") return askAnthropic(key, model, history);
@@ -351,9 +352,37 @@ async function askAI(history) {
 			key,
 			model,
 			history,
-			extraHeaders: { "HTTP-Referer": "https://github.com/otherwarks2-dev/my_own_v3", "X-Title": "GoatBot fixer" }
+			extraHeaders: { "HTTP-Referer": "https://github.com/otherwarks2-dev/my_own_v3", "X-Title": `${VERSION} fixer` }
 		});
 	return askOpenAICompatible({ baseURL: PROVIDERS.openai.baseURL, key, model, history });
+}
+
+function providerChain() {
+	const chosen = providerOf();
+	const rest = PRIORITY.filter(p => p !== chosen);
+	return [chosen, ...rest].filter(p => p !== "openhands" && apiKeyOf(p));
+}
+
+async function askAI(history) {
+	const chain = providerChain();
+	if (!chain.length)
+		throw new Error(`কোনো AI key সেট করা নেই। config.json → fixer.keys.<provider> অথবা env ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY`);
+
+	const failures = [];
+	for (const provider of chain) {
+		try {
+			const text = await askProvider(provider, history);
+			setState({ lastProvider: provider, lastError: "" });
+			return { text, provider };
+		} catch (e) {
+			const reason = e.response?.data?.error?.message || e.response?.data?.message || e.message;
+			failures.push(`${provider}: ${String(reason).slice(0, 120)}`);
+			setState({ lastError: failures[failures.length - 1] });
+			// a bad request or a rejected key will fail everywhere, stop early
+			if (e.response?.status === 400 || e.response?.status === 403) break;
+		}
+	}
+	throw new Error(`সব AI ব্যর্থ হলো → ${failures.join(" | ")}`);
 }
 
 async function delegateToOpenHands(task) {
@@ -514,6 +543,8 @@ function resultText(result) {
 }
 
 // ─────────────────────────── flows ───────────────────────────
+const FOOTER = `\n\n— ${VERSION} · ডেভেলপার ${DEVELOPER}`;
+
 async function ask({ message, event, commandName, text, history = [], wantLog = false, auto = false }) {
 	const react = (emoji) => Promise.resolve(message.reaction?.(emoji, event.messageID)).catch(() => { });
 	await react("⏳");
@@ -521,11 +552,11 @@ async function ask({ message, event, commandName, text, history = [], wantLog = 
 	try {
 		const prompt = await buildPrompt({ text, reply: history.length ? null : event.messageReply, wantLog });
 		const nextHistory = [...history, { role: "user", content: prompt }];
-		const answer = await askAI(nextHistory);
+		const { text: answer, provider } = await askAI(nextHistory);
 		nextHistory.push({ role: "assistant", content: answer });
 
 		const files = parseFiles(answer);
-		const body = answer.replace(/<<<FILE[\s\S]*?<<<END>>>/g, "").trim().slice(0, 12000);
+		const body = `${answer.replace(/<<<FILE[\s\S]*?<<<END>>>/g, "").trim().slice(0, 12000)}${FOOTER}\n🧠 ${provider}`;
 
 		if (!files.length) {
 			const sent = await message.reply(body || "কোনো উত্তর আসেনি");
@@ -557,8 +588,16 @@ async function ask({ message, event, commandName, text, history = [], wantLog = 
 		});
 		await react("✅");
 	} catch (e) {
+		// every inline model failed: hand the job to OpenHands instead of dying
+		if (apiKeyOf("openhands")) {
+			try {
+				const res = await delegateToOpenHands(`${text || "বটের এরর ঠিক করো"}\n\nRepo: ${fixerConfig()?.repository || "this GoatBot repo"}. Files: scripts/cmds, scripts/events, bot/. Run node --check before finishing and open a PR with the fix.`);
+				await react("☁️");
+				return message.reply(`⚠️ ইনলাইন AI ব্যর্থ, কাজটা OpenHands ক্লাউডে পাঠিয়েছি\n${res.url || "(লিংক পাওয়া যায়নি)"}${FOOTER}`);
+			} catch { /* fall through to the plain error */ }
+		}
 		await react("❌");
-		await message.reply(`❌ ${e.response?.data?.error?.message || e.message}`);
+		await message.reply(`❌ ${e.response?.data?.error?.message || e.message}${FOOTER}`);
 	}
 }
 
@@ -571,38 +610,74 @@ function statusText() {
 		return `${mark} ${apiKeyOf(name) ? "✅" : "—"} ${name} (${modelOf(name)})`;
 	});
 	const backups = fs.existsSync(backupRoot()) ? fs.readdirSync(backupRoot()).length : 0;
-	return `🤖 𝗙𝗜𝗫𝗘𝗥
+	const chain = providerChain();
+	return `🤖 𝗥𝗦 𝗔𝗜 1.0 · ডেভেলপার ${DEVELOPER}
 provider: ${provider} | model: ${modelOf(provider)} | key: ${keyLabel}
 ${lines.join("\n")}
+🔗 active: ${chain.length ? `${chain.join(" → ")} → openhands` : "কোনো key নেই"}
 📋 বদলাতে: fixer provider <name> | fixer model <name>
 🗂 ব্যাকআপ: ${backups ? `${backups} সেট` : "নেই"}`;
+}
+
+const IDENTITY_RE = /(কে বানাইছে|কে বানিয়েছে|কে তৈরি|তোমার ডেভেলপার|ডেভেলপার কে|মালিক কে|তুমি কে|তুই কে|আপনি কে|who (made|built|created|developed) you|your (developer|creator|owner)|who are you|what(?:'s| is) your name)/i;
+
+function isIdentityQuestion(text) {
+	return IDENTITY_RE.test(String(text || ""));
+}
+
+function identityText() {
+	return `🤖 𝗥𝗦 𝗔𝗜 1.0
+👨‍💻 ডেভেলপার ও মালিক: ${DEVELOPER}
+📦 ভার্সন: ${VERSION}
+
+আমি এই বটের ভেতরে বসানো AI ইঞ্জিনিয়ার — ${VERSION}।
+আমাকে বানিয়েছেন ${DEVELOPER}। উনিই আমার ডেভেলপার, মালিক আর মেইন ওনার।
+এই বট যেই চালাক না কেন, আমার ডেভেলপার সবসময় ${DEVELOPER}।
+
+🛠️ আমি যা পারি:
+• বটের যেকোনো এরর পড়ে কারণ বের করা (logs/error.log, git, সোর্স ফাইল)
+• কোড ঠিক করা, ফিচার যোগ করা, নতুন কমান্ড বানানো
+• একসাথে কয়েকটা ফাইল বদলানো — সিনট্যাক্স চেক, ব্যাকআপ আর অটো রিলোড সহ
+• দরকারে OpenHands ক্লাউডে কাজ পাঠানো
+
+🧠 আমার AI চেইন: Claude → ChatGPT → Gemini → OpenRouter → OpenHands (ক্লাউড)
+⚡ শুরু করো: *fixer last | *fixer auto <সমস্যা> | *fixer status | *fixer undo`;
 }
 
 module.exports = {
 	config: {
 		name: "fixer",
-		aliases: ["fix"],
-		version: "2.0",
+		aliases: ["fix", "rsai", "rs-ai"],
+		version: "1.0",
 		author: "RS.RIFAT",
 		countDown: 5,
 		role: 2,
-		shortDescription: { en: "AI repair engineer for the bot", bn: "বটের AI মেরামতকারী" },
+		shortDescription: { en: "RS AI 1.0 — bot repair engineer", bn: "RS AI 1.0 — বটের AI ইঞ্জিনিয়ার" },
 		longDescription: {
-			en: "Reads the real error log, source files and git state, then proposes or applies complete fixes with backups, syntax checks and auto reload. Works with Gemini, OpenAI, OpenRouter, Claude, or delegates the job to an OpenHands cloud conversation.",
-			bn: "আসল এরর লগ, সোর্স ফাইল আর git অবস্থা পড়ে সম্পূর্ণ ফিক্স দেয় বা নিজেই সেভ করে — ব্যাকআপ, সিনট্যাক্স চেক ও অটো রিলোড সহ। Gemini, OpenAI, OpenRouter, Claude দিয়ে কাজ করে, অথবা OpenHands ক্লাউডে কাজ পাঠায়।"
+			en: "RS AI 1.0 by RS Rifat: reads the real error log, source files and git state, then proposes or applies complete fixes with backups, syntax checks and auto reload. Claude and OpenHands first, ChatGPT and Gemini as failover.",
+			bn: "RS AI 1.0 — ডেভেলপার RS Rifat। আসল এরর লগ, সোর্স ফাইল আর git অবস্থা পড়ে সম্পূর্ণ ফিক্স দেয় বা নিজেই সেভ করে — ব্যাকআপ, সিনট্যাক্স চেক ও অটো রিলোড সহ। আগে Claude আর OpenHands, ফেইলওভার ChatGPT ও Gemini।"
 		},
 		category: "owner",
+		description: {
+			en: "RS AI 1.0 by RS Rifat — reads logs, finds the cause and fixes the bot's code",
+			bn: "RS AI 1.0 — ডেভেলপার RS Rifat। লগ পড়ে কারণ বের করে বটের কোড ঠিক করে"
+		},
 		guide: {
-			en: "{pn} <problem> — diagnose and fix\n{pn} last — read the newest errors from logs/error.log and fix\n{pn} <file.js> <what to do> — patch one file\n{pn} auto <problem> — apply the fix without asking\n{pn} apply — (reply to my answer) save the files\n{pn} undo — restore the last saved set\n{pn} check <file.js> — syntax check\n{pn} provider <gemini|openai|openrouter|anthropic|openhands> | model <name>\n{pn} openhands <task> — hand the job to an OpenHands cloud conversation\n{pn} status — providers, keys, backups",
-			bn: "{pn} <সমস্যা> — সমস্যা বুঝে ফিক্স দেয়\n{pn} last — logs/error.log এর নতুন এরর পড়ে ফিক্স করে\n{pn} <file.js> <কী করতে হবে> — এক ফাইল প্যাচ\n{pn} auto <সমস্যা> — জিজ্ঞেস না করে সরাসরি সেভ\n{pn} apply — (উত্তরে reply) ফাইল সেভ\n{pn} undo — শেষ সেভ ফিরিয়ে আনে\n{pn} check <file.js> — সিনট্যাক্স চেক\n{pn} provider / model — AI বদল\n{pn} openhands <কাজ> — OpenHands ক্লাউডে কাজ পাঠায়\n{pn} status — সব অবস্থা"
+			en: "{pn} <problem> — diagnose and fix\n{pn} last — read the newest errors from logs/error.log and fix\n{pn} <file.js> <what to do> — patch one file\n{pn} auto <problem> — apply the fix without asking\n{pn} apply — (reply to my answer) save the files\n{pn} undo — restore the last saved set\n{pn} check <file.js> — syntax check\n{pn} provider <gemini|openai|openrouter|anthropic|openhands> | model <name>\n{pn} openhands <task> — hand the job to an OpenHands cloud conversation\n{pn} about — who built RS AI 1.0\n{pn} status — providers, keys, backups",
+			bn: "{pn} <সমস্যা> — সমস্যা বুঝে ফিক্স দেয়\n{pn} last — logs/error.log এর নতুন এরর পড়ে ফিক্স করে\n{pn} <file.js> <কী করতে হবে> — এক ফাইল প্যাচ\n{pn} auto <সমস্যা> — জিজ্ঞেস না করে সরাসরি সেভ\n{pn} apply — (উত্তরে reply) ফাইল সেভ\n{pn} undo — শেষ সেভ ফিরিয়ে আনে\n{pn} check <file.js> — সিনট্যাক্স চেক\n{pn} provider / model — AI বদল\n{pn} openhands <কাজ> — OpenHands ক্লাউডে কাজ পাঠায়\n{pn} about — RS AI 1.0 কে বানিয়েছে\n{pn} status — সব অবস্থা"
 		}
 	},
 
 	onStart: async function ({ message, event, args, commandName }) {
-		if (!isAdmin(event.senderID)) return message.reply("⛔ শুধু বট অ্যাডমিন এই কমান্ড চালাতে পারবে");
-
 		const sub = String(args[0] || "").toLowerCase();
 		const rest = args.slice(1).join(" ").trim();
+		const whole = args.join(" ").trim();
+
+		// identity works for everyone, not only admins
+		if (/^(about|who|whoami|intro|dev|owner|version|ভার্সন)$/.test(sub) || isIdentityQuestion(whole))
+			return message.reply(identityText());
+
+		if (!isAdmin(event.senderID)) return message.reply("⛔ শুধু বট অ্যাডমিন এই কমান্ড চালাতে পারবে");
 
 		if (sub === "status") return message.reply(statusText());
 
@@ -683,6 +758,7 @@ module.exports = {
 
 	_internals: {
 		resolveTarget, parseFiles, syntaxError, applyFiles, undoLast, undoOne,
-		recentErrors, extractPaths, buildPrompt, apiKeyOf, modelOf, providerOf, statusText, PROVIDERS, SYSTEM
+		recentErrors, extractPaths, buildPrompt, apiKeyOf, modelOf, providerOf, statusText,
+		identityText, isIdentityQuestion, providerChain, askAI, PROVIDERS, SYSTEM, PRIORITY, VERSION, DEVELOPER
 	}
 };
