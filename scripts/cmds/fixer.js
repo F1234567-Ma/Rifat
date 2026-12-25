@@ -450,8 +450,25 @@ function providerChain() {
 
 async function askAI(history) {
 	const chain = providerChain();
+	const openhandsFirst = fixerConfig()?.openhandsFirst !== false;
+	const task = [...history].reverse().find(m => m.role === "user")?.content;
+
+	// OpenHands fixes multi-file bugs better than any chat model, so give it the job first
+	if (openhandsFirst && apiKeyOf("openhands") && isRepairTask(task)) {
+		try {
+			const waitMs = (Number(fixerConfig()?.openhandsWaitSeconds) || 240) * 1000;
+			const result = await askOpenHands(task, { waitMs });
+			if (result.text) {
+				setState({ lastProvider: "openhands", lastError: "" });
+				return { text: result.text, provider: "openhands", url: result.url };
+			}
+		} catch (e) {
+			setState({ lastError: `openhands: ${String(e.message).slice(0, 120)}` });
+		}
+	}
+
 	if (!chain.length)
-		throw new Error(`কোনো AI key সেট করা নেই। config.json → fixer.keys.<provider> অথবা env ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY`);
+		throw new Error("কোনো AI key সেট করা নেই — *fixer key anthropic <key> অথবা *fixer key openhands <key>");
 
 	const failures = [];
 	for (const provider of chain) {
@@ -528,36 +545,121 @@ async function doctorText() {
 	return `🩺 𝗥𝗦 𝗔𝗜 1.0 · 𝗗𝗢𝗖𝗧𝗢𝗥\n${rows.join("\n")}\n\n${working ? `✅ ${working}টা AI কাজ করছে` : "❌ কোনো AI কাজ করছে না"}\n🔑 key বসাতে: fixer key <provider> <key>`;
 }
 
-async function delegateToOpenHands(task) {
-	const key = apiKeyOf("openhands");
-	if (!key) throw new Error("OpenHands key নেই। config.json → fixer.keys.openhands অথবা env OPENHANDS_CLOUD_API_KEY সেট করো");
+function openhandsBase() {
+	return fixerConfig()?.openhandsBaseUrl || PROVIDERS.openhands.baseURL;
+}
 
-	const base = fixerConfig()?.openhandsBaseUrl || PROVIDERS.openhands.baseURL;
+function openhandsHeaders() {
+	return { Authorization: `Bearer ${apiKeyOf("openhands")}`, "Content-Type": "application/json" };
+}
+
+async function resolveConversationId(startData, title) {
+	const base = openhandsBase();
+	for (let attempt = 0; attempt < 20; attempt++) {
+		try {
+			const poll = await axios.get(`${base}/api/v1/app-conversations/start-tasks`, {
+				params: { ids: startData?.id },
+				headers: openhandsHeaders(),
+				timeout: 30000
+			});
+			const item = (poll.data?.items || [])[0];
+			if (item?.app_conversation_id) return item.app_conversation_id;
+			if (["ERROR", "FAILED"].includes(item?.status)) throw new Error(`OpenHands শুরু হয়নি — ${item.detail || item.status}`);
+		} catch (e) {
+			if (/OpenHands শুরু হয়নি/.test(e.message)) throw e;
+		}
+
+		// some deployments never fill the start-task, so match the title we set
+		try {
+			const search = await axios.get(`${base}/api/v1/app-conversations/search`, {
+				params: { limit: 5 },
+				headers: openhandsHeaders(),
+				timeout: 30000
+			});
+			const hit = (search.data?.items || []).find(c => c.title === title);
+			if (hit?.id) return hit.id;
+		} catch { /* keep polling */ }
+
+		await new Promise(r => setTimeout(r, 3000));
+	}
+	return null;
+}
+
+async function startOpenHandsConversation(task) {
+	if (!apiKeyOf("openhands")) throw new Error("OpenHands key নেই — *fixer key openhands <key>");
+
+	const base = openhandsBase();
 	const repo = fixerConfig()?.repository;
+	const title = `RS AI: ${String(task).replace(/\s+/g, " ").slice(0, 60)}`;
 	const body = {
-		initial_message: { content: [{ type: "text", text: task }] },
-		title: `fixer: ${task.slice(0, 60)}`
+		initial_message: { content: [{ type: "text", text: String(task) }] },
+		title
 	};
 	if (repo) body.selected_repository = repo;
 
 	const start = await axios.post(`${base}/api/v1/app-conversations`, body, {
-		headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+		headers: openhandsHeaders(),
 		timeout: 60000
 	});
 
-	let conversationId = start.data?.app_conversation_id || null;
-	for (let i = 0; i < 10 && !conversationId; i++) {
-		await new Promise(r => setTimeout(r, 3000));
-		const poll = await axios.get(`${base}/api/v1/app-conversations/start-tasks`, {
-			params: { ids: start.data.id },
-			headers: { Authorization: `Bearer ${key}` },
-			timeout: 30000
-		});
-		const item = (poll.data?.items || [])[0] || poll.data;
-		if (item?.app_conversation_id) conversationId = item.app_conversation_id;
+	const conversationId = start.data?.app_conversation_id || await resolveConversationId(start.data, title);
+	if (!conversationId) throw new Error("OpenHands conversation শুরু হয়নি");
+
+	return { conversationId, url: `${base}/canvas/conversations/${conversationId}` };
+}
+
+function assistantText(event) {
+	if (event?.source !== "assistant") return "";
+	const message = event.message || event.llm_message || event;
+	const content = message?.content;
+	if (Array.isArray(content)) return content.map(part => part?.text || "").join("").trim();
+	return typeof content === "string" ? content.trim() : "";
+}
+
+async function askOpenHands(task, { waitMs = 240000 } = {}) {
+	const { conversationId, url } = await startOpenHandsConversation(task);
+	const base = openhandsBase();
+	const deadline = Date.now() + waitMs;
+	let answer = "";
+
+	while (Date.now() < deadline) {
+		try {
+			const events = await axios.get(`${base}/api/v1/conversation/${conversationId}/events/search`, {
+				params: { limit: 100, sort_order: "TIMESTAMP_DESC" },
+				headers: openhandsHeaders(),
+				timeout: 30000
+			});
+			for (const event of events.data?.items || []) {
+				const text = assistantText(event);
+				if (text) { answer = text; break; }
+			}
+		} catch { /* keep polling */ }
+
+		try {
+			const conv = await axios.get(`${base}/api/v1/app-conversations`, {
+				params: { ids: conversationId },
+				headers: openhandsHeaders(),
+				timeout: 30000
+			});
+			const item = (conv.data?.items || [])[0] || {};
+			const status = String(item.execution_status || item.sandbox_status || "").toLowerCase();
+			if (answer && ["finished", "idle", "stopped", "error", "failed"].includes(status)) break;
+		} catch { /* keep polling */ }
+
+		await new Promise(r => setTimeout(r, 6000));
 	}
 
-	return { conversationId, url: conversationId ? `${base}/canvas/conversations/${conversationId}` : "" };
+	if (answer) return { text: answer, url, conversationId };
+	throw new Error(`OpenHands এখনো কাজ করছে, এখানে দেখো → ${url}`);
+}
+
+function isRepairTask(text) {
+	const value = String(text || "");
+	return value.length > 60 || /\.js\b|\.json\b|error|এরর|fix|ঠিক|bug|বাগ|crash|ব্যর্থ/i.test(value);
+}
+
+async function delegateToOpenHands(task) {
+	return startOpenHandsConversation(task);
 }
 
 // ─────────────────────────── patch handling ───────────────────────────
@@ -760,7 +862,8 @@ function statusText() {
 	return `🤖 𝗥𝗦 𝗔𝗜 1.0
 provider: ${provider} | model: ${modelOf(provider)} | key: ${keyLabel}
 ${lines.join("\n")}
-🔗 active: ${chain.length ? `${chain.join(" → ")} → openhands` : "কোনো key নেই"}
+🔗 active: ${chain.length ? chain.join(" → ") : "কোনো key নেই"}
+🧑‍💻 openhands-first: ${fixerConfig()?.openhandsFirst !== false && apiKeyOf("openhands") ? `on · ${Number(fixerConfig()?.openhandsWaitSeconds) || 240}s` : "off"}
 📋 বদলাতে: fixer provider <name> | fixer model <name>
 🗂 ব্যাকআপ: ${backups ? `${backups} সেট` : "নেই"}`;
 }
@@ -937,6 +1040,7 @@ module.exports = {
 		recentErrors, extractPaths, buildPrompt, apiKeyOf, modelOf, providerOf, statusText,
 		identityText, isIdentityQuestion, providerChain, askAI, PROVIDERS, SYSTEM, PRIORITY, VERSION, DEVELOPER,
 		askGemini, discoverGeminiModels, geminiScore, GEMINI_DEFAULT_MODELS,
-		pingProvider, doctorText, loadKeys, setKey, clearKey, keysFile
+		pingProvider, doctorText, loadKeys, setKey, clearKey, keysFile,
+		askOpenHands, startOpenHandsConversation, isRepairTask, assistantText, openhandsBase
 	}
 };
