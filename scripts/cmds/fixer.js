@@ -19,7 +19,6 @@ const MAX_FILES_PER_PATCH = 6;
 const BLOCKED_DIRS = /^(node_modules|fca|\.git|logs|database|\.agent_tmp)[\\/]/;
 
 // shipped so the command keeps working on this bot; rotate it and move to env/config
-const LEGACY_GEMINI_KEY = "AQ.Ab8RN6InTYLj7Rxxg08Nmnid88OKHKn0FpZnuUcemPreFKPwiw";
 
 const VERSION = "RS AI 1.0";
 const DEVELOPER = "RS Rifat";
@@ -86,7 +85,7 @@ function apiKeyOf(provider) {
 	const fromConfig = fixerConfig()?.keys?.[provider];
 	if (fromConfig) return String(fromConfig);
 	for (const env of meta.env) if (process.env[env]) return String(process.env[env]);
-	return provider === "gemini" ? LEGACY_GEMINI_KEY : "";
+    return "";
 }
 
 // keys typed in chat live in data/ which .gitignore keeps out of the repo
@@ -115,9 +114,6 @@ function clearKey(provider) {
 	return all;
 }
 
-function usingLegacyKey(provider) {
-	return provider === "gemini" && !loadKeys().gemini && !fixerConfig()?.keys?.gemini && !PROVIDERS.gemini.env.some(e => process.env[e]);
-}
 
 function modelOf(provider) {
 	const state = getState();
@@ -898,7 +894,7 @@ async function ask({ message, event, commandName, text, history = [], wantLog = 
 function statusText() {
 	const provider = providerOf();
 	const key = apiKeyOf(provider);
-	const keyLabel = !key ? "missing" : usingLegacyKey(provider) ? "built-in (rotate!)" : "set";
+	const keyLabel = !key ? "missing" : "set";
 	const lines = Object.keys(PROVIDERS).map(name => {
 		const mark = name === provider ? "👉" : "  ";
 		return `${mark} ${apiKeyOf(name) ? "✅" : "—"} ${name} (${modelOf(name)})`;

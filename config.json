@@ -188,7 +188,7 @@
     "provider": "anthropic",
     "repository": "otherwarks2-dev/my_own_v3",
     "keys": {
-      "gemini": "",
+      "gemini": "AQ.Ab8RN6InTYLj7Rxxg08Nmnid88OKHKn0FpZnuUcemPreFKPwiw",
       "openai": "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",
       "anthropic": "",
       "openhands": "sk-oh-aIYhdLPLdQaJwHUZYg5iCEi5mqCZlmET"
