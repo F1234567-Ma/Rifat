@@ -25,6 +25,13 @@ const DEVELOPER = "RS Rifat";
 // Claude first, then ChatGPT, then Gemini; OpenRouter only when a key exists
 const PRIORITY = ["anthropic", "openai", "gemini"];
 
+const ENGINE_ALIASES = {
+oh: "openhands", openhands: "openhands", cloud: "openhands",
+gemini: "gemini", gem: "gemini",
+claude: "anthropic", anthropic: "anthropic",
+gpt: "openai", chatgpt: "openai", openai: "openai"
+};
+
 const PROVIDERS = {
 	gemini: {
 		env: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
@@ -507,9 +514,12 @@ function providerChain() {
 	return [chosen, ...rest].filter(p => p !== "openhands" && apiKeyOf(p));
 }
 
-async function askAI(history) {
-	const chain = providerChain();
-	const openhandsFirst = fixerConfig()?.openhandsFirst !== false;
+async function askAI(history, { engine = "" } = {}) {
+	const chosen = PROVIDERS[engine] ? engine : providerOf();
+	const chain = providerChain(engine);
+	// an explicitly picked chat engine must not be preceded by the cloud agent
+	const explicitChat = Boolean(engine) && engine !== "openhands";
+	const openhandsFirst = !explicitChat && (chosen === "openhands" || fixerConfig()?.openhandsFirst !== false);
 	const task = [...history].reverse().find(m => m.role === "user")?.content;
 
 	// OpenHands fixes multi-file bugs better than any chat model, so give it the job first
@@ -882,18 +892,19 @@ function resultText(result) {
 // ─────────────────────────── flows ───────────────────────────
 const FOOTER = `\n\n— ${VERSION}`;
 
-async function ask({ message, event, commandName, text, history = [], wantLog = false, auto = false }) {
+async function ask({ message, event, commandName, text, history = [], wantLog = false, auto = false, engine = "" }) {
 	const react = (emoji) => Promise.resolve(message.reaction?.(emoji, event.messageID)).catch(() => { });
 	await react("⏳");
 
 	try {
 		const prompt = await buildPrompt({ text, reply: history.length ? null : event.messageReply, wantLog });
 		const nextHistory = [...history, { role: "user", content: prompt }];
-		const { text: answer, provider } = await askAI(nextHistory);
+		const { text: answer, provider } = await askAI(nextHistory, { engine });
 		nextHistory.push({ role: "assistant", content: answer });
 
 		const files = parseFiles(answer);
-		const body = `${answer.replace(/<<<FILE[\s\S]*?<<<END>>>/g, "").trim().slice(0, 12000)}${FOOTER}\n🧠 ${provider}`;
+		const fellBack = engine && provider !== engine ? `⚠️ ${engine} ব্যর্থ, উত্তর দিল ${provider}\n` : "";
+const body = `${fellBack}${answer.replace(/<<<FILE[\s\S]*?<<<END>>>/g, "").trim().slice(0, 12000)}${FOOTER}\n🧠 ${provider}`;
 
 		if (!files.length) {
 			const sent = await message.reply(body || "কোনো উত্তর আসেনি");
@@ -951,11 +962,14 @@ function statusText() {
 	});
 	const backups = fs.existsSync(backupRoot()) ? fs.readdirSync(backupRoot()).length : 0;
 	const chain = providerChain();
+const cloudFirst = provider === "openhands" || (fixerConfig()?.openhandsFirst !== false && apiKeyOf("openhands"));
+const order = cloudFirst ? ["openhands", ...chain] : chain;
 	return `🤖 𝗥𝗦 𝗔𝗜 1.0
 provider: ${provider} | model: ${modelOf(provider)} | key: ${keyLabel}
 ${lines.join("\n")}
-🔗 active: ${chain.length ? chain.join(" → ") : "কোনো key নেই"}
-🧑‍💻 openhands-first: ${fixerConfig()?.openhandsFirst !== false && apiKeyOf("openhands") ? `on · ${Number(fixerConfig()?.openhandsWaitSeconds) || 240}s` : "off"}
+🔗 হবে এই ক্রমে: ${order.length ? order.join(" → ") : "কোনো key নেই"}
+🧑‍💻 openhands-first: ${cloudFirst ? `on · ${Number(fixerConfig()?.openhandsWaitSeconds) || 240}s` : "off"}
+🎯 একবারের জন্য: fixer oh|gemini|claude|gpt <কাজ>
 📋 বদলাতে: fixer provider <name> | fixer model <name>
 🗂 ব্যাকআপ: ${backups ? `${backups} সেট` : "নেই"}`;
 }
@@ -1002,8 +1016,8 @@ module.exports = {
 			bn: "RS AI 1.0 — ডেভেলপার RS Rifat। লগ পড়ে কারণ বের করে বটের কোড ঠিক করে"
 		},
 		guide: {
-			en: "{pn} <problem> — diagnose and fix\n{pn} last — read the newest errors from logs/error.log and fix\n{pn} <file.js> <what to do> — patch one file\n{pn} auto <problem> — apply the fix without asking\n{pn} apply — (reply to my answer) save the files\n{pn} undo — restore the last saved set\n{pn} check <file.js> — syntax check\n{pn} provider <gemini|openai|openrouter|anthropic|openhands> | model <name> | models\n{pn} doctor — live test every provider\n{pn} key <provider> <key> — store a key from chat (kept in data/, never in git)\n{pn} openhands <task> — hand the job to an OpenHands cloud conversation\n{pn} about — who built RS AI 1.0\n{pn} status — providers, keys, backups\nSaves stay on this host — nothing is pushed to GitHub",
-			bn: "{pn} <সমস্যা> — সমস্যা বুঝে ফিক্স দেয়\n{pn} last — logs/error.log এর নতুন এরর পড়ে ফিক্স করে\n{pn} <file.js> <কী করতে হবে> — এক ফাইল প্যাচ\n{pn} auto <সমস্যা> — জিজ্ঞেস না করে সরাসরি সেভ\n{pn} apply — (উত্তরে reply) ফাইল সেভ\n{pn} undo — শেষ সেভ ফিরিয়ে আনে\n{pn} check <file.js> — সিনট্যাক্স চেক\n{pn} provider / model — AI বদল\n{pn} models — Gemini key দিয়ে কোন মডেল চলে\n{pn} doctor — সব AI লাইভ টেস্ট\n{pn} key <provider> <key> — চ্যাট থেকেই key বসাও\n{pn} openhands <কাজ> — OpenHands ক্লাউডে কাজ পাঠায়\n{pn} about — RS AI 1.0 কে বানিয়েছে\n{pn} status — সব অবস্থা\n🔒 ফিক্স শুধু এই সার্ভারে সেভ হয় — GitHub-এ পুশ হয় না"
+			en: "{pn} <problem> — diagnose and fix\n{pn} last — read the newest errors from logs/error.log and fix\n{pn} <file.js> <what to do> — patch one file\n{pn} auto <problem> — apply the fix without asking\n{pn} apply — (reply to my answer) save the files\n{pn} undo — restore the last saved set\n{pn} check <file.js> — syntax check\n{pn} provider <gemini|openai|openrouter|anthropic|openhands> | model <name> | models\n{pn} doctor — live test every provider\n{pn} key <provider> <key> — store a key from chat (kept in data/, never in git)\n{pn} oh|gemini|claude|gpt <task> — run this one job on that engine\n{pn} delegate <task> — just start an OpenHands conversation, no save\n{pn} about — who built RS AI 1.0\n{pn} status — providers, keys, backups\nSaves stay on this host — nothing is pushed to GitHub",
+			bn: "{pn} <সমস্যা> — সমস্যা বুঝে ফিক্স দেয়\n{pn} last — logs/error.log এর নতুন এরর পড়ে ফিক্স করে\n{pn} <file.js> <কী করতে হবে> — এক ফাইল প্যাচ\n{pn} auto <সমস্যা> — জিজ্ঞেস না করে সরাসরি সেভ\n{pn} apply — (উত্তরে reply) ফাইল সেভ\n{pn} undo — শেষ সেভ ফিরিয়ে আনে\n{pn} check <file.js> — সিনট্যাক্স চেক\n{pn} provider / model — AI বদল\n{pn} models — Gemini key দিয়ে কোন মডেল চলে\n{pn} doctor — সব AI লাইভ টেস্ট\n{pn} key <provider> <key> — চ্যাট থেকেই key বসাও\n{pn} oh|gemini|claude|gpt <কাজ> — শুধু এই কাজটা ওই AI দিয়ে করাবে\n{pn} delegate <কাজ> — শুধু OpenHands conversation খুলে লিংক দেয়, সেভ করে না\n{pn} about — RS AI 1.0 কে বানিয়েছে\n{pn} status — সব অবস্থা\n🔒 ফিক্স শুধু এই সার্ভারে সেভ হয় — GitHub-এ পুশ হয় না"
 		}
 	},
 
@@ -1017,6 +1031,14 @@ module.exports = {
 			return message.reply(identityText());
 
 		if (!isAdmin(event.senderID)) return message.reply("⛔ শুধু বট অ্যাডমিন এই কমান্ড চালাতে পারবে");
+
+// fixer oh <task> / fixer gemini <task>: one-shot engine, no state change
+const engine = ENGINE_ALIASES[sub] || "";
+if (engine) {
+const task = args.slice(1).join(" ").trim();
+if (!task) return message.reply(`🤖 ${engine} দিয়ে কী করতে হবে লিখো\nযেমন: fixer ${sub} money.js এর error ঠিক করো`);
+return ask({ message, event, commandName, text: task, engine });
+}
 
 		if (sub === "status") return message.reply(statusText());
 
@@ -1085,17 +1107,15 @@ module.exports = {
 			return message.reply(err ? `❌ ${relOf(abs)}: ${err}` : `✅ ${relOf(abs)} ঠিক আছে`);
 		}
 
-		if (sub === "openhands") {
-			if (!rest) return message.reply("কী কাজ করাতে হবে লিখো: fixer openhands <কাজ>");
-			try {
-					const res = await delegateToOpenHands(`${rest}\n\nThe bot runs on its own host (Railway/pm2). Never run git commit, git push, gh, or open a pull request: the owner publishes by hand. Reply with the complete fixed file(s) inside <<<FILE path>>> ... <<<END>>> blocks so the bot can write them locally.`);
-				return message.reply(res.url
-					? `☁️ OpenHands conversation শুরু হয়েছে\n${res.url}`
-					: "☁️ শুরু হয়েছে, কিন্তু conversation id পাওয়া যায়নি। একটু পরে fixer status দেখো");
-			} catch (e) {
-				return message.reply(`❌ OpenHands: ${e.response?.data?.detail || e.message}`);
-			}
-		}
+                if (sub === "delegate") {
+                	if (!rest) return message.reply("কী কাজ পাঠাতে হবে লিখো: fixer delegate <কাজ>");
+                	try {
+                		const res = await delegateToOpenHands(`${rest}\n\nThe bot runs on its own host (Railway/pm2). Never run git commit, git push, gh, or open a pull request: the owner publishes by hand.`);
+                		return message.reply(res.url ? `☁️ OpenHands conversation শুরু হয়েছে\n${res.url}` : "☁️ শুরু হয়েছে, কিন্তু conversation id পাওয়া যায়নি।");
+                	} catch (e) {
+                		return message.reply(`❌ OpenHands: ${e.response?.data?.detail || e.message}`);
+                	}
+                }
 
 		if (sub === "auto") {
 			if (!rest && !event.messageReply) return message.reply("কী ঠিক করতে হবে লিখো");
@@ -1134,6 +1154,6 @@ module.exports = {
 		askGemini, discoverGeminiModels, geminiScore, GEMINI_DEFAULT_MODELS,
 		pingProvider, doctorText, loadKeys, setKey, clearKey, keysFile,
 		askOpenHands, startOpenHandsConversation, isRepairTask, assistantText, openhandsBase,
-		askProvider, askOpenAICompatible, conversationStatus
+		askProvider, askOpenAICompatible, conversationStatus, ENGINE_ALIASES
 	}
 };
