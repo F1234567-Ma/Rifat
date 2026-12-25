@@ -45,7 +45,7 @@ The bot lives in a git repo: scripts/cmds/*.js (commands), scripts/events/*.js (
 Your job: find the real cause of the reported problem, then return the complete fixed file(s).
 
 Rules:
-- Reply in the user's language (Bangla by default). Start with 2-5 short lines: what was wrong and what you changed.
+- Reply in the user's language (Bangla by default). Start with 3-4 short lines at most: what was wrong and what you changed.
 - Then, only if code changes are needed, emit one block per file, exactly:
 <<<FILE scripts/cmds/example.js>>>
 <complete file, no markdown fences, no ellipsis>
@@ -666,7 +666,7 @@ async function conversationStatus(conversationId) {
 
 async function askOpenHands(task, { waitMs = 300000, settleMs = 30000 } = {}) {
 	// the cloud agent has no idea about our reply format unless we spell it out
-    const brief = `${SYSTEM}\n\n--- কাজ ---\n${task}\n\n--- ফরম্যাট ---\nকম কথা, বেশি কাজ: সর্বোচ্চ ২ লাইন ব্যাখ্যা, তারপর সরাসরি ফাইল। ফাইল বদলালে পুরো ফাইলটা অবশ্যই <<<FILE path>>> ... <<<END>>> ব্লকে দাও, markdown fence দিও না।`;
+    const brief = `${SYSTEM}\n\n--- কাজ ---\n${task}\n\n--- ফরম্যাট ---\nকম কথা, বেশি কাজ: সর্বোচ্চ ৩-৪ লাইন ব্যাখ্যা, তারপর সরাসরি ফাইল। ফাইল বদলালে পুরো ফাইলটা অবশ্যই <<<FILE path>>> ... <<<END>>> ব্লকে দাও, markdown fence দিও না।`;
 	const { conversationId, url } = await startOpenHandsConversation(brief);
 	const base = openhandsBase();
 	const deadline = Date.now() + waitMs;
