@@ -183,5 +183,17 @@
   "miraxAi": {
     "apiKey": "mimg_34c851f36c00e84d3378b080e81191e0cd1039ac",
     "notes": "MiraX AI API key. Get it from Telegram @miraxAi_bot."
+  },
+  "fixer": {
+    "provider": "gemini",
+    "repository": "otherwarks2-dev/my_own_v3",
+    "keys": {
+      "gemini": "",
+      "openai": "",
+      "openrouter": "",
+      "anthropic": "",
+      "openhands": ""
+    },
+    "notes": "AI providers for the fixer command. Empty key = fall back to env (GEMINI_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, ANTHROPIC_API_KEY, OPENHANDS_CLOUD_API_KEY). repository is used by `fixer openhands` to hand the job to a cloud conversation."
   }
 }
