@@ -551,13 +551,14 @@ async function pingProvider(provider) {
 	} catch (e) {
 			const status = e.response?.status;
 			const raw = String(e.response?.data?.error?.message || e.message || "").slice(0, 90);
-			const hint = status === 402 ? "credit নেই — openrouter.ai/credits" : status === 429 ? "rate limited — একটু পরে" : raw;
+			const quota = status === 402 || /quota|credit|billing/i.test(raw);
+			const hint = quota ? `credit নেই — ${provider === "openai" ? "platform.openai.com/settings/organization/billing" : "provider dashboard"}` : status === 429 ? "rate limited — একটু পরে" : raw;
 			return { ok: false, note: hint };
 	}
 }
 
 async function doctorText() {
-	const order = ["anthropic", "openai", "openrouter", "gemini", "openhands"];
+	const order = ["anthropic", "openai", "gemini", "openhands"];
 	const rows = [];
 	for (const provider of order) {
 		const result = await pingProvider(provider);

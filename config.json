@@ -189,13 +189,16 @@
     "repository": "otherwarks2-dev/my_own_v3",
     "keys": {
       "gemini": "",
-      "openai": "",
+      "openai": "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",
       "anthropic": "",
       "openhands": "sk-oh-aIYhdLPLdQaJwHUZYg5iCEi5mqCZlmET"
     },
     "notes": "AI providers for RS AI 1.0. OpenHands runs first on real repair jobs (openhandsFirst), then Claude, Gemini, OpenAI. openhandsUseRepo=false keeps the cloud conversation in a scratch workspace and sends the file/error context in the prompt; set it to true only after the OpenHands account has GitHub connected. openhandsWaitSeconds is the maximum wait before falling back. Keys: type *fixer key <provider> <key> (stored in data/fixer.keys.json, git-ignored) or fill keys here. *fixer doctor live-tests everything.",
     "openhandsFirst": true,
     "openhandsWaitSeconds": 300,
-    "openhandsUseRepo": false
+    "openhandsUseRepo": false,
+    "models": {
+      "openai": "gpt-4.1"
+    }
   }
 }
