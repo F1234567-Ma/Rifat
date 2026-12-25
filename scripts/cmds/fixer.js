@@ -632,14 +632,12 @@ function identityText() {
 
 আমি এই বটের ভেতরে বসানো AI ইঞ্জিনিয়ার। বটের এরর পড়া, কারণ বের করা আর কোড ঠিক করা আমার কাজ।
 
-🛠️ যা পারি:
 • যেকোনো এরর পড়ে কারণ বের করা (logs/error.log, git, সোর্স ফাইল)
 • কোড ঠিক করা, ফিচার যোগ করা, নতুন কমান্ড বানানো
 • একসাথে কয়েকটা ফাইল বদলানো — সিনট্যাক্স চেক, ব্যাকআপ আর অটো রিলোড সহ
 • দরকারে OpenHands ক্লাউডে কাজ পাঠানো
 
-🧠 AI চেইন: Claude → ChatGPT → Gemini → OpenRouter → OpenHands
-⚡ শুরু করো: *fixer last | *fixer auto <সমস্যা> | *fixer status | *fixer undo`;
+🧠 AI চেইন: Claude → ChatGPT → Gemini → OpenRouter → OpenHands`;
 }
 
 module.exports = {
