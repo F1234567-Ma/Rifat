@@ -1,355 +1,669 @@
+const fs = require("fs-extra");
+const path = require("path");
 const axios = require("axios");
-const fs = require('fs-extra');
-const path = require('path');
-const GoatStor = "https://goatstore.vercel.app";
 
-// Helper function to get modules/cmds directory path safely
-function getCmdsDir() {
-  const mainPath = global.GoatBot?.mainPath || process.cwd();
-  const possibleDir = path.join(mainPath, "modules", "cmds");
-  
-  // Ensure directory exists
-  fs.ensureDirSync(possibleDir);
-  return possibleDir;
+const API_BASE_URL = String(
+  global.GoatBot?.config?.cmdStoreUrl ||
+  global.GoatBot?.config?.cmdStore?.baseUrl ||
+  "https://nx-command-store.vercel.app"
+).trim().replace(/\/+$/, "");
+
+const PAGE_SIZE = 20;
+const API_LIMIT = 100;
+const MAX_RESULT_NAMES = 20;
+const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
+
+function getUploadKey() {
+  return String(
+    global.GoatBot?.config?.cmdStoreUploadKey ||
+    global.GoatBot?.config?.cmdStore?.uploadKey ||
+    process.env.CMD_STORE_UPLOAD_KEY ||
+    "xalmanx210"
+  ).trim();
 }
 
-// Helper function to dynamically register and load new command into GoatBot memory
-function autoLoadCommand(filePath, fileName) {
+const STORE_TAG = "𝗡𝗫 𝗦𝗧𝗢𝗥𝗘";
+const HEAD = `╭━━━〔 📦 ${STORE_TAG} 〕━━━╮`;
+const FOOT = "╰━━━━━━━━━━━━━━━━━━━╯";
+const LINE = "┣━━━━━━━━━━━━━━━━━━━";
+
+function box(...lines) {
+  const body = lines
+    .flatMap(l => String(l).split("\n"))
+    .map(l => (l === "---" ? LINE : l === "" ? "┃" : `┃ ${l}`));
+  return [HEAD, "┃", ...body, "┃", FOOT].join("\n");
+}
+
+const ui = {
+  ok: (title, ...lines) => box(`✅ ${title}`, "", ...lines),
+  warn: (...lines) => box("⚠️ 𝗡𝗲𝗲𝗱 𝗦𝗼𝗺𝗲𝘁𝗵𝗶𝗻𝗴", "", ...lines),
+  fail: (...lines) => box("❌ 𝗙𝗮𝗶𝗹𝗲𝗱", "", ...lines),
+  info: (...lines) => box(...lines)
+};
+
+function formatItem(command, number) {
+  const author = command.author || command.authorSlug || "unknown";
+  const version = command.version ? ` • v${command.version}` : "";
+  return `◈ ${number}. ${command.name}\n   👤 ${author}${version}\n   🆔 ID: ${command.id}`;
+}
+
+function getRawPath(command) {
+  return (
+    command.rawPath ||
+    `/api/commands/${encodeURIComponent(command.authorSlug)}/${encodeURIComponent(command.name)}/raw`
+  );
+}
+
+function getCommandIdsFromReply(body) {
+  if (typeof body !== "string") return [];
+  return [...body.matchAll(/\bID:\s*(\d{1,20})/g)].map(m => m[1]);
+}
+
+async function requestJson(route, options = {}) {
+  const response = await fetch(`${API_BASE_URL}${route}`, {
+    ...options,
+    headers: { Accept: "application/json", ...(options.headers || {}) },
+    signal: options.signal || AbortSignal.timeout(15000)
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload?.ok) {
+    const error = new Error(payload?.error?.message || `Command Store returned HTTP ${response.status}`);
+    error.status = response.status;
+    error.code = payload?.error?.code;
+    throw error;
+  }
+  return payload.data;
+}
+
+async function requestSource(route) {
+  const response = await fetch(`${API_BASE_URL}${route}`, {
+    headers: { Accept: "text/plain, application/javascript" },
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) {
+    throw Object.assign(new Error(`Command source returned HTTP ${response.status}`), { status: response.status });
+  }
+  return response.text();
+}
+
+function installFromSource(
+  fileName, configCommands, api, threadModel, userModel,
+  dashBoardModel, globalModel, threadsData, usersData,
+  dashBoardData, globalData, getLang, rawCode
+) {
+  const GoatBot = global.GoatBot;
+  let dirPath = null;
+  let backup = null;
+  let wrote = false;
+
   try {
-    // Clear node require cache to load fresh file
-    delete require.cache[require.resolve(filePath)];
-    const command = require(filePath);
+    const safeName = path.basename(String(fileName || "")).replace(/\.js$/i, "");
+    if (!/^[\w.-]+$/.test(safeName)) throw new Error("Invalid file name.");
+    if (typeof rawCode !== "string" || !rawCode.trim()) throw new Error("Command source is empty.");
+    if (Buffer.byteLength(rawCode) > MAX_SOURCE_BYTES) throw new Error("Command source is too large (max 2MB).");
 
-    if (!command || !command.config || !command.config.name) {
-      return { success: false, error: "Invalid command file format or missing config.name" };
-    }
+    rawCode = rawCode
+      .replace(/^\uFEFF/, "")
+      .replace(/^\s*```(?:js|javascript)?\s*\n?/i, "")
+      .replace(/\n?```\s*$/, "");
 
-    const cmdName = command.config.name.toLowerCase();
+    dirPath = path.join(__dirname, `${safeName}.js`);
+    const replaced = fs.existsSync(dirPath);
+    if (replaced) backup = fs.readFileSync(dirPath, "utf-8");
 
-    // 1. Try standard GoatBot loadCommand method if available
-    if (global.GoatBot && typeof global.GoatBot.loadCommand === 'function') {
-      try {
-        global.GoatBot.loadCommand({
-          api: global.GoatBot.api,
-          threadModel: global.GoatBot.threadModel,
-          userModel: global.GoatBot.userModel,
-          dashBoardModel: global.GoatBot.dashBoardModel,
-          globalModel: global.GoatBot.globalModel,
-          threadsData: global.GoatBot.threadsData,
-          usersData: global.GoatBot.usersData,
-          dashBoardData: global.GoatBot.dashBoardData,
-          globalData: global.GoatBot.globalData,
-          fileName: `${fileName}.js`,
-          path: filePath
-        });
-      } catch (e) {
-        console.warn("Standard loadCommand failed, switching to manual map insertion:", e.message);
+    fs.writeFileSync(dirPath, rawCode, "utf-8");
+    wrote = true;
+
+    delete require.cache[require.resolve(dirPath)];
+    const command = require(dirPath);
+    const cfg = command.config;
+    if (!cfg || !cfg.name) throw new Error("Invalid module: config.name is undefined.");
+
+    const commandName = String(cfg.name).toLowerCase();
+    const aliases = cfg.aliases || [];
+    if (!Array.isArray(aliases)) throw new Error('"config.aliases" must be an array.');
+
+    const old = GoatBot.commands.get(commandName);
+    if (old) {
+      for (const a of old.config?.aliases || []) GoatBot.aliases.delete(a);
+      GoatBot.commands.delete(commandName);
+      for (const key of ["onChat", "onEvent", "onAnyEvent"]) {
+        const i = GoatBot[key].indexOf(commandName);
+        if (i !== -1) GoatBot[key].splice(i, 1);
       }
+      GoatBot.onFirstChat = GoatBot.onFirstChat.filter(x => x.commandName !== commandName);
+      const idx = GoatBot.commandFilesPath.findIndex(x => x.commandName.includes(commandName));
+      if (idx !== -1) GoatBot.commandFilesPath.splice(idx, 1);
     }
 
-    // 2. Fallback / Direct insertion into GoatBot Global Memory Collections
-    if (global.GoatBot) {
-      // Register main command name
-      if (global.GoatBot.commands) global.GoatBot.commands.set(cmdName, command);
-      if (global.GoatBot.cmds) global.GoatBot.cmds.set(cmdName, command);
+    for (const a of aliases) {
+      if (GoatBot.aliases.has(a) && GoatBot.aliases.get(a) !== commandName)
+        throw new Error(`Alias "${a}" already used by "${GoatBot.aliases.get(a)}"`);
+    }
+    for (const a of aliases) GoatBot.aliases.set(a, commandName);
 
-      // Register command aliases
-      if (command.config.aliases && Array.isArray(command.config.aliases)) {
-        for (const alias of command.config.aliases) {
-          const cleanAlias = alias.toLowerCase();
-          if (global.GoatBot.aliases) global.GoatBot.aliases.set(cleanAlias, cmdName);
+    if (cfg.envGlobal && typeof cfg.envGlobal === "object" && !Array.isArray(cfg.envGlobal)) {
+      configCommands.envGlobal = configCommands.envGlobal || {};
+      for (const k in cfg.envGlobal)
+        if (!configCommands.envGlobal[k]) configCommands.envGlobal[k] = cfg.envGlobal[k];
+    }
+    if (cfg.envConfig && typeof cfg.envConfig === "object" && !Array.isArray(cfg.envConfig)) {
+      configCommands.envCommands = configCommands.envCommands || {};
+      configCommands.envCommands[commandName] = configCommands.envCommands[commandName] || {};
+      for (const [k, v] of Object.entries(cfg.envConfig))
+        if (configCommands.envCommands[commandName][k] === undefined)
+          configCommands.envCommands[commandName][k] = v;
+    }
+
+    if (command.onChat) GoatBot.onChat.push(commandName);
+    if (command.onFirstChat) GoatBot.onFirstChat.push({ commandName, threadIDsChattedFirstTime: [] });
+    if (command.onEvent) GoatBot.onEvent.push(commandName);
+    if (command.onAnyEvent) GoatBot.onAnyEvent.push(commandName);
+
+    GoatBot.commands.set(commandName, command);
+    GoatBot.commandFilesPath.push({
+      filePath: path.normalize(dirPath),
+      commandName: [commandName, ...aliases]
+    });
+
+    if (Array.isArray(configCommands.commandUnload)) {
+      const i = configCommands.commandUnload.indexOf(`${safeName}.js`);
+      if (i !== -1) configCommands.commandUnload.splice(i, 1);
+    }
+    fs.writeFileSync(global.client.dirConfigCommands, JSON.stringify(configCommands, null, 2));
+
+    if (typeof command.onLoad === "function") {
+      command.onLoad({
+        api, threadModel, userModel, dashBoardModel, globalModel,
+        threadsData, usersData, dashBoardData, globalData
+      });
+    }
+
+    return { status: "success", name: commandName, command, replaced };
+  } catch (error) {
+    try {
+      if (wrote && dirPath) {
+        if (backup !== null) fs.writeFileSync(dirPath, backup, "utf-8");
+        else fs.removeSync(dirPath);
+        delete require.cache[require.resolve(dirPath)];
+      }
+    } catch {}
+    return { status: "failed", name: fileName, error };
+  }
+}
+
+function runInstall(name, source, context) {
+  const c = context;
+  const result = installFromSource(
+    name, c.configCommands, c.api, c.threadModel, c.userModel,
+    c.dashBoardModel, c.globalModel, c.threadsData, c.usersData,
+    c.dashBoardData, c.globalData, c.getLang, source
+  );
+  if (result.status !== "success") throw result.error || new Error("Command installation failed.");
+  return result;
+}
+
+async function installFromStore({ commandId, replyBody, context }) {
+  let id = String(commandId || "").trim();
+
+  if (/^\d+$/.test(id)) {
+    const ordinal = Number(id);
+    const repliedIds = getCommandIdsFromReply(replyBody);
+    if (Number.isSafeInteger(ordinal) && ordinal >= 1 && ordinal <= repliedIds.length) {
+      id = repliedIds[ordinal - 1];
+    }
+  }
+
+  if (!/^\d{1,20}$/.test(id)) {
+    throw new Error("Use a command ID, or reply to search results with a list number such as 1.");
+  }
+
+  const command = await requestJson(`/api/commands/id/${encodeURIComponent(id)}`);
+  const source = await requestSource(getRawPath(command));
+  const result = runInstall(command.name, source, context);
+  return { command, result };
+}
+
+async function installFromUrl({ url, fileName, context }) {
+  if (!url || !/^https?:\/\//i.test(url)) throw new Error("Please provide a valid URL (http/https).");
+
+  let targetName = String(fileName || "").trim();
+  if (!targetName) {
+    try {
+      const base = path.basename(new URL(url).pathname);
+      if (base && base.endsWith(".js")) targetName = base;
+    } catch {}
+  }
+  if (!targetName) targetName = `cmd_${Date.now()}.js`;
+  if (!targetName.endsWith(".js")) targetName += ".js";
+
+  let fetchUrl = url;
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, "");
+    if (host === "pastebin.com") {
+      fetchUrl = url.replace(/https:\/\/pastebin\.com\/(?!raw\/)(.*)/, "https://pastebin.com/raw/$1").replace(/\/$/, "");
+    } else if (host === "github.com") {
+      fetchUrl = url.replace(/https:\/\/github\.com\/(.*)\/blob\/(.*)/, "https://raw.githubusercontent.com/$1/$2");
+    }
+  } catch {}
+
+  const res = await axios.get(fetchUrl, {
+    timeout: 20000,
+    maxContentLength: MAX_SOURCE_BYTES,
+    responseType: "text",
+    transformResponse: [d => d],
+    headers: { "User-Agent": "Mozilla/5.0" }
+  });
+
+  const source = res.data;
+  if (typeof source !== "string" || !source.trim()) throw new Error("Failed to read source code from URL.");
+
+  const cleanName = targetName.replace(/\.js$/i, "");
+  const result = runInstall(cleanName, source, context);
+  return { name: result.name || cleanName, fileName: targetName, replaced: result.replaced };
+}
+
+function getLocalCommandFiles() {
+  return fs.readdirSync(__dirname).filter(file =>
+    file.toLowerCase().endsWith(".js") &&
+    !file.startsWith(".") &&
+    !file.endsWith(".eg.js")
+  );
+}
+
+function findLocalCommandFile(requestedName) {
+  const wanted = String(requestedName || "").toLowerCase().replace(/\.js$/, "");
+  if (!wanted) return null;
+  const files = getLocalCommandFiles();
+
+  const exact = files.find(file => path.basename(file, ".js").toLowerCase() === wanted);
+  if (exact) return exact;
+
+  return files.find(file => {
+    const source = fs.readFileSync(path.join(__dirname, file), "utf8");
+    const match = source.match(/\bname\s*:\s*["']([^"']+)["']/);
+    return match && match[1].toLowerCase() === wanted;
+  }) || null;
+}
+
+function getUploadOptions() {
+  const key = getUploadKey();
+  if (!key) throw new Error("Upload key is not set. Add cmdStoreUploadKey in config.json.");
+  return { headers: { "Content-Type": "application/json", "x-upload-key": key } };
+}
+
+async function inspectLocalCommand(fileName) {
+  const source = fs.readFileSync(path.join(__dirname, fileName), "utf8");
+  const result = await requestJson("/api/uploads/inspect", {
+    method: "POST",
+    ...getUploadOptions(),
+    body: JSON.stringify({ source })
+  });
+  return { fileName, source, result };
+}
+
+async function publishLocalCommand(inspected) {
+  return requestJson("/api/uploads/commit", {
+    method: "POST",
+    ...getUploadOptions(),
+    body: JSON.stringify({ source: inspected.source })
+  });
+}
+
+function compactNames(items) {
+  if (!items.length) return "—";
+  const shown = items.slice(0, MAX_RESULT_NAMES).join(", ");
+  return items.length > MAX_RESULT_NAMES ? `${shown}, … (+${items.length - MAX_RESULT_NAMES})` : shown;
+}
+
+function resolveName(obj, fallback) {
+  if (!obj) return fallback;
+  if (typeof obj === "string") return obj;
+  return obj.name || obj.commandName || obj.fileName || obj.title || obj.slug || obj.id || fallback;
+}
+
+function resolveVersion(obj) {
+  if (!obj || typeof obj === "string") return "";
+  const v = obj.version || obj.commandVersion || obj.ver;
+  return v ? ` v${v}` : "";
+}
+
+function resolveId(obj) {
+  if (!obj || typeof obj === "string") return "";
+  const id = obj.id || obj.commandId || obj.storeId;
+  return id ? ` (#${id})` : "";
+}
+
+function formatUploadLabel(item) {
+  return `${resolveName(item, "unknown")}${resolveVersion(item)}${resolveId(item)}`;
+}
+
+async function uploadFiles(fileNames) {
+  const summary = { published: [], updated: [], already: [], failed: [] };
+
+  for (const fileName of fileNames) {
+    try {
+      const inspected = await inspectLocalCommand(fileName);
+      const labelName = inspected.result.name || inspected.result.commandName || path.basename(fileName, ".js");
+
+      if (inspected.result.decision !== "newer") {
+        summary.already.push({ name: labelName, version: inspected.result.version });
+        continue;
+      }
+
+      try {
+        const committed = await publishLocalCommand(inspected);
+        const entry = {
+          name: committed?.name || committed?.commandName || labelName,
+          version: committed?.version || inspected.result.version,
+          id: committed?.id || committed?.commandId || committed?.storeId
+        };
+        summary[inspected.result.storedVersion ? "updated" : "published"].push(entry);
+      } catch (error) {
+        if (error.code === "VERSION_NOT_NEWER") {
+          summary.already.push({ name: labelName, version: inspected.result.version });
+        } else {
+          throw error;
         }
       }
+    } catch (error) {
+      summary.failed.push({ name: path.basename(fileName, ".js"), error: error.message });
     }
-
-    return { success: true, name: cmdName };
-  } catch (e) {
-    return { success: false, error: e.message };
   }
+  return summary;
+}
+
+function formatUploadSummary(summary, scope) {
+  const section = (title, items, render) => [
+    title,
+    ...(items.length ? items.map(render) : ["   — None"]),
+    ""
+  ];
+
+  const lines = [
+    "📤 𝗨𝗽𝗹𝗼𝗮𝗱 𝗥𝗲𝗽𝗼𝗿𝘁",
+    `🎯 Scope: ${scope}`,
+    "---",
+    "",
+    ...section(`🆕 𝗡𝗲𝘄 (${summary.published.length})`, summary.published, i => `   ➜ ${formatUploadLabel(i)}`),
+    ...section(`♻️ 𝗨𝗽𝗱𝗮𝘁𝗲𝗱 (${summary.updated.length})`, summary.updated, i => `   ➜ ${formatUploadLabel(i)}`)
+  ];
+
+  lines.push(`✅ 𝗨𝗽-𝘁𝗼-𝗱𝗮𝘁𝗲 (${summary.already.length})`);
+  lines.push(
+    summary.already.length
+      ? `   ${compactNames(summary.already.map(i => (typeof i === "string" ? i : `${resolveName(i, "unknown")}${resolveVersion(i)}`)))}`
+      : "   — None"
+  );
+
+  if (summary.failed.length) {
+    lines.push("", `❌ 𝗙𝗮𝗶𝗹𝗲𝗱 (${summary.failed.length})`);
+    for (const item of summary.failed) {
+      lines.push(typeof item === "string" ? `   ➜ ${item}` : `   ➜ ${item.name}.js: ${item.error}`);
+    }
+  }
+  return box(...lines);
+}
+
+async function listAuthorCommands(author, requestedPage) {
+  const page = Math.max(1, requestedPage);
+  const offset = (page - 1) * PAGE_SIZE;
+  const apiPage = Math.floor(offset / API_LIMIT) + 1;
+
+  const response = await requestJson(
+    `/api/commands?author=${encodeURIComponent(author)}&page=${apiPage}&limit=${API_LIMIT}`
+  );
+
+  const items = Array.isArray(response.items) ? response.items : [];
+  return {
+    commands: items.slice(offset % API_LIMIT, (offset % API_LIMIT) + PAGE_SIZE),
+    total: response.total,
+    page,
+    totalPages: Math.ceil(response.total / PAGE_SIZE)
+  };
 }
 
 module.exports = {
   config: {
     name: "commandstore",
-    aliases: ["cs", "ogs", "cmdtore"],
-    version: "0.0.6",
+    aliases: ["cs", "ogs", "cmdtore", "cmdstore"],
+    version: "2.0.0",
+    author: "xalman",
+    countDown: 3,
     role: 2,
-    author: "ArYAN",
-    shortDescription: {
-      en: "📌 Goatstore - Your Command Marketplace"
-    },
-    longDescription: {
-      en: "📌 Browse, search, upload, install and manage your commands in the GoatStore marketplace with easy sharing cmds."
-    },
-    category: "system",
-    cooldowns: 0,
+    shortDescription: { en: "Search, publish, update, and install commands" },
+    longDescription: { en: "Manage commands from NX Command Store: search, author lists, uploads, updates, URL install, and live installation." },
+    description: "Search, publish, update, and install commands from NX Command Store or direct URLs.",
+    category: "owner",
+    guide: {
+      en:
+        "   {pn} search <words> → search commands\n" +
+        "   {pn} show <id> → get command raw link\n" +
+        "   {pn} install <id|reply-number> → install from store\n" +
+        "   {pn} install <url> [name.js] → install from raw URL\n" +
+        "   {pn} upload <name> → publish/update one local command\n" +
+        "   {pn} upload --all → publish/update all local commands\n" +
+        "   {pn} -a <author> [page] → list an author's commands\n" +
+        "   {pn} <number> (reply to results) → show a command\n\n" +
+        "   💬 Store message e reply diye shudhu '2' ba 'install 2' likhleo kaj korbe."
+    }
   },
 
-  onStart: async ({ api, event, args, message }) => {
-    const sendBeautifulMessage = (content) => {
-      const header = "╭──『 🐐GoatStore 』──╮\n";
-      const footer = "\n╰──────────────╯";
-      return message.reply(header + content + footer);
-    };
+  onChat: async function (context) {
+    const { event, api, message, role } = context;
+    try {
+      if (!event?.messageReply || typeof event.body !== "string") return;
+      if (role !== undefined && role < 2) return;
+
+      const match = event.body.trim().match(/^(?:(install|show)\s+)?(\d{1,20})$/i);
+      if (!match) return;
+
+      const replied = event.messageReply;
+      const botID = String(api.getCurrentUserID?.() || "");
+      if (botID && String(replied.senderID) !== botID) return;
+      if (typeof replied.body !== "string" || !replied.body.includes(STORE_TAG)) return;
+
+      const action = (match[1] || "show").toLowerCase();
+      return module.exports.onStart({ ...context, args: [action, match[2]] });
+    } catch (error) {
+      console.error("[cmdstore:onChat]", error);
+      if (message) return message.reply(ui.fail(error.message));
+    }
+  },
+
+  onStart: async function (context) {
+    const { args, message, event } = context;
+
+    if (!API_BASE_URL || !/^https?:\/\//i.test(API_BASE_URL)) {
+      return message.reply(ui.fail("Store URL is not configured.", "💡 Set cmdStoreUrl in config."));
+    }
+
+    const rawAction = String(args[0] || "").trim();
+    const action = rawAction.toLowerCase();
+    const replyBody = event?.messageReply?.body;
+    const rawPrefix = context.prefix || global.utils?.getPrefix?.(event?.threadID) || "";
+    const cs = `${rawPrefix}cs`;
+    const installContext = () => ({ ...context, configCommands: global.GoatBot.configCommands });
 
     try {
-      if (!args[0]) {
-        return sendBeautifulMessage(
-          "\n" +
-          `╭─❯ ${event.body} show <ID>\n├ 📦 Get command code info\n╰ Example: show 1\n\n` +
-          `╭─❯ ${event.body} install <ID> [fileName]\n├ 📥 Install command directly\n╰ Example: install 1 or install 1 music\n\n` +
-          `╭─❯ ${event.body} page <number>\n├ 📄 Browse commands\n╰ Example: page 1\n\n` +
-          `╭─❯ ${event.body} search <query>\n├ 🔍 Search commands\n╰ Example: search music\n\n` +
-          `╭─❯ ${event.body} trending\n├ 🔥 View trending\n╰ Most popular commands\n\n` +
-          `╭─❯ ${event.body} status\n├ 📊 View statistics\n╰ Marketplace insights\n\n` +
-          `╭─❯ ${event.body} like <ID>\n├ 💝 Like a command\n╰ Example: like 1\n\n` +
-          `╭─❯ ${event.body} upload <name>\n├ ⬆️ Upload command\n╰ Example: upload goatstore\n\n` +
-          "💫 𝗧𝗶𝗽: Use `goatstore` menu for options"
-        );
+            if (action === "upload") {
+        const target = String(args[1] || "").toLowerCase();
+        const files = target === "--all"
+          ? getLocalCommandFiles()
+          : [findLocalCommandFile(args.slice(1).join(" "))].filter(Boolean);
+
+        if (!files.length) {
+          return message.reply(ui.warn(
+            "Command khuje paoa jayni.", "",
+            "📖 Usage:",
+            `◈ ${cs} upload <name>`,
+            `◈ ${cs} upload --all`
+          ));
+        }
+
+        const summary = await uploadFiles(files);
+        return message.reply(formatUploadSummary(summary, target === "--all" ? "all commands" : files[0]));
       }
 
-      const command = args[0].toLowerCase();
-      const commandsDir = getCmdsDir();
+            if (action === "install" || action.startsWith("install")) {
+        const attachedId = action.startsWith("install") && action !== "install" ? rawAction.slice(7) : "";
+        const firstParam = attachedId || String(args[1] || "").trim();
 
-      switch (command) {
-        case "show": {
-          const itemID = parseInt(args[1]);
-          if (isNaN(itemID)) return sendBeautifulMessage("\n[⚠️]➜ Please provide a valid item ID.");
-          const response = await axios.get(`${GoatStor}/api/item/${itemID}`);
-          const item = response.data;
-          
-          const bangladeshTime = new Date(item.createdAt).toLocaleString('en-US', { timeZone: 'Asia/Dhaka' });
-
-          return sendBeautifulMessage(
-            "\n" +
-            `╭─❯ 👑 𝗡𝗮𝗺𝗲\n╰ ${item.itemName}\n\n` +
-            `╭─❯ 🆔 𝗜𝗗\n╰ ${item.itemID}\n\n` +
-            `╭─❯ ⚙️ 𝗧𝘆𝗽𝗲\n╰ ${item.type || 'Unknown'}\n\n` +
-            `╭─❯ 📝 𝗗𝗲𝘀𝗰𝗿𝗶𝗽𝘁𝗶𝗼𝗻\n╰ ${item.description}\n\n` +
-            `╭─❯ 👨‍💻 𝗔𝘂𝘁𝗵𝗼𝗿\n╰ ${item.authorName}\n\n` +
-            `╭─❯ 📅 𝗔𝗱𝗱𝗲𝗱\n╰ ${bangladeshTime}\n\n` +
-            `╭─❯ 👀 𝗩𝗶𝗲𝘄𝘀\n╰ ${item.views}\n\n` +
-            `╭─❯ 💝 𝗟𝗶𝗸𝗲𝘀\n╰ ${item.likes}\n\n` +
-            `╭─❯ 🔗 𝗥𝗮𝘄 𝗟𝗶𝗻𝗸\n╰ ${GoatStor}/raw/${item.rawID}`
-          );
+        if (!firstParam) {
+          return message.reply(ui.warn(
+            "Kon command install korbo?", "",
+            `◈ ${cs} install <ID>`,
+            `◈ ${cs} install <raw-url> [name.js]`,
+            "◈ Search result e reply: install 1"
+          ));
         }
 
-        case "install": {
-          let itemID;
-          let customFileName;
+        if (/^https?:\/\//i.test(firstParam)) {
+          const fileName = args[2] ? String(args[2]).trim() : "";
+          const installed = await installFromUrl({ url: firstParam, fileName, context: installContext() });
 
-          if (!args[1]) {
-            return sendBeautifulMessage("\n[⚠️]➜ Please provide an Item ID.\nExample: `goatstore install 1` or `goatstore install 1 mycmd`");
-          }
-
-          if (!isNaN(parseInt(args[1]))) {
-            itemID = parseInt(args[1]);
-            customFileName = args[2] ? args[2].replace(/\.js$/i, "") : null;
-          } else if (args[2] && !isNaN(parseInt(args[2]))) {
-            customFileName = args[1].replace(/\.js$/i, "");
-            itemID = parseInt(args[2]);
-          } else {
-            return sendBeautifulMessage("\n[⚠️]➜ Please provide a valid numerical Item ID.");
-          }
-
-          try {
-            message.reply("⏳ Fetching command code from GoatStore...");
-
-            const response = await axios.get(`${GoatStor}/api/item/${itemID}`);
-            const item = response.data;
-
-            if (!item || !item.rawID) {
-              return sendBeautifulMessage("\n❌ Command not found on GoatStore.");
-            }
-
-            // Fetch raw code
-            const rawResponse = await axios.get(`${GoatStor}/raw/${item.rawID}`);
-            const code = typeof rawResponse.data === 'object' ? JSON.stringify(rawResponse.data, null, 2) : rawResponse.data;
-
-            if (!code) {
-              return sendBeautifulMessage("\n❌ Failed to retrieve code from GoatStore.");
-            }
-
-            // Determine file name
-            const fileName = (customFileName || item.itemName || `cmd_${itemID}`).toLowerCase().replace(/[^a-z0-9_-]/gi, "");
-            const filePath = path.join(commandsDir, `${fileName}.js`);
-
-            // Write file into modules/cmds
-            fs.ensureDirSync(commandsDir);
-            fs.writeFileSync(filePath, code, 'utf8');
-
-            // Load and activate in memory
-            const loadResult = autoLoadCommand(filePath, fileName);
-            let loadStatusText = `⚡️ Command '${loadResult.name || fileName}' loaded & activated in memory!`;
-
-            if (!loadResult.success) {
-              loadStatusText = `⚠️ Saved to modules/cmds, but auto-load failed: ${loadResult.error}`;
-            }
-
-            return sendBeautifulMessage(
-              "\n" +
-              `╭─❯ ✅ 𝗦𝘁𝗮𝘁𝘂𝘀\n╰ Installed & Activated successfully!\n\n` +
-              `╭─❯ 📦 𝗙𝗶𝗹𝗲 𝗡𝗮𝗺𝗲\n╰ ${fileName}.js\n\n` +
-              `╭─❯ 🆔 𝗜𝗗\n╰ ${item.itemID}\n\n` +
-              `╭─❯ 📁 𝗣𝗮𝘁𝗵\n╰ modules/cmds/${fileName}.js\n\n` +
-              `🚀 ${loadStatusText}`
-            );
-          } catch (err) {
-            console.error("Install Error:", err);
-            return sendBeautifulMessage(`\n❌ Failed to install command: ${err.message}`);
-          }
+          return message.reply(ui.ok(
+            installed.replaced ? "𝗨𝗽𝗱𝗮𝘁𝗲𝗱 𝗳𝗿𝗼𝗺 𝗨𝗥𝗟" : "𝗜𝗻𝘀𝘁𝗮𝗹𝗹𝗲𝗱 𝗳𝗿𝗼𝗺 𝗨𝗥𝗟",
+            `📦 Name   : ${installed.name}`,
+            `📄 File   : ${installed.fileName}`,
+            "🟢 Status : 𝗔𝗖𝗧𝗜𝗩𝗘"
+          ));
         }
 
-        case "page": {
-          const page = parseInt(args[1]) || 1;
-          const { data: { items, total } } = await axios.get(`${GoatStor}/api/items?page=${page}&limit=5`);
-          const totalPages = Math.ceil(total / 5);
-          if (page <= 0 || page > totalPages) {
-            return sendBeautifulMessage("\n[⚠️]➜ Invalid page number.");
-          }
-          const itemsList = items.map((item, index) =>
-            `╭─❯ ${index + 1}. 📦 ${item.itemName}\n` +
-            `├ 🆔 𝗜𝗗: ${item.itemID}\n` +
-            `├ ⚙️ 𝗧𝘆𝗽𝗲: ${item.type}\n` +
-            `├ 📝 𝗗𝗲𝘀𝗰𝗿𝗶𝗽𝘁𝗶𝗼𝗻: ${item.description}\n` +
-            `├ 👀 𝗩𝗶𝗲𝘄𝘀: ${item.views}\n` +
-            `├ 💝 𝗟𝗶𝗸𝗲𝘀: ${item.likes}\n` +
-            `╰ 👨‍💻 𝗔𝘂𝘁𝗵𝗼𝗿: ${item.authorName}\n`
-          ).join("\n");
-          return sendBeautifulMessage(`\n📄 𝗣𝗮𝗴𝗲 ${page}/${totalPages}\n\n${itemsList}`);
-        }
+        const installed = await installFromStore({ commandId: firstParam, replyBody, context: installContext() });
 
-        case "search": {
-          const query = args.slice(1).join(" ");
-          if (!query) return sendBeautifulMessage("\n[⚠️]➜ Please provide a search query.");
-          const { data } = await axios.get(`${GoatStor}/api/items?search=${encodeURIComponent(query)}`);
-          const results = data.items || data;
-          if (!results || !results.length) return sendBeautifulMessage("\n❌ No matching results found.");
-          const searchList = results.slice(0, 5).map((item, index) =>
-            `╭─❯ ${index + 1}. 📦 ${item.itemName}\n` +
-            `├ 🆔 𝗜𝗗: ${item.itemID}\n` +
-            `├ ⚙️ 𝗧𝘆𝗽𝗲: ${item.type || 'GoatBot'}\n` +
-            `├ 👀 𝗩𝗶𝗲𝘄𝘀: ${item.views || 0}\n` +
-            `├ 💝 𝗟𝗶𝗸𝗲𝘀: ${item.likes || 0}\n` +
-            `╰ 👨‍💻 𝗔𝘂𝘁𝗵𝗼𝗿: ${item.authorName || 'Unknown'}\n`
-          ).join("\n");
-          return sendBeautifulMessage(`\n📝 Query: "${query}"\n\n${searchList}`);
-        }
-
-        case "trending": {
-          const { data } = await axios.get(`${GoatStor}/api/trending`);
-          const trendingList = data.slice(0, 5).map((item, index) =>
-            `╭─❯ ${index + 1}. 🔥 ${item.itemName}\n` +
-            `├ 🆔 𝗜𝗗: ${item.itemID}\n` +
-            `├ 💝 𝗟𝗶𝗸𝗲𝘀: ${item.likes}\n` +
-            `╰ 👀 𝗩𝗶𝗲𝘄𝘀: ${item.views}\n`
-          ).join("\n");
-          return sendBeautifulMessage(`\n${trendingList}`);
-        }
-
-        case "status": {
-          const { data: stats } = await axios.get(`${GoatStor}/api/stats`);
-          const { hosting, totalCommands, totalLikes, dailyActiveUsers, topAuthors, topViewed } = stats;
-          const uptimeStr = hosting?.uptime ? `${hosting.uptime.years || 0}y ${hosting.uptime.months || 0}m ${hosting.uptime.days || 0}d ${hosting.uptime.hours || 0}h ${hosting.uptime.minutes || 0}m ${hosting.uptime.seconds || 0}s` : "N/A";
-          
-          const authorList = (topAuthors || []).map((a, i) =>
-            `${i + 1}. ${a._id || 'Unknown'} (${a.count})`
-          ).join('\n') || 'None';
-
-          const viewedList = (topViewed || []).map((v, i) =>
-            `${i + 1}. ${v.itemName} 𝗜𝗗: ${v.itemID}\n 𝗩𝗶𝗲𝘄𝘀: ${v.views}`
-          ).join('\n\n') || 'None';
-
-          return sendBeautifulMessage(
-            `\n╭─❯ 📦 Total Commands: ${totalCommands || 0}\n` +
-            `├─❯ 💝 Total Likes: ${totalLikes || 0}\n` +
-            `├─❯ 👥 Daily Users: ${dailyActiveUsers || 0}\n` +
-            `╰─❯ ⏰ Uptime: ${uptimeStr}\n\n` +
-            `══『 🌟 Top Authors 』══\n╰${authorList}\n\n` +
-            `══『 🔥 Most Viewed 』══\n╰${viewedList}\n` +
-            (hosting?.system ? (
-              `\n      🌐 𝗛𝗼𝘀𝘁𝗶𝗻𝗴 𝗜𝗻𝗳𝗼\n` +
-              `╭─❯ 💻 𝗦𝘆𝘀𝘁𝗲𝗺\n` +
-              `├ 🔧 ${hosting.system.platform} (${hosting.system.arch})\n` +
-              `├ 📌 Node ${hosting.system.nodeVersion}\n` +
-              `╰ 🖥️ CPU Cores: ${hosting.system.cpuCores}`
-            ) : "")
-          );
-        }
-
-        case "like": {
-          const likeItemId = parseInt(args[1]);
-          if (isNaN(likeItemId)) return sendBeautifulMessage("\n[⚠️]➜ Please provide a valid item ID.");
-          const { data } = await axios.post(`${GoatStor}/api/items/${likeItemId}/like`);
-          if (data.success) {
-            return sendBeautifulMessage(
-              `\n╭─❯ ✨ 𝗦𝘁𝗮𝘁𝘂𝘀\n╰ Successfully liked!\n\n╭─❯ 💝 𝗧𝗼𝘁𝗮𝗹 𝗟𝗶𝗸𝗲𝘀\n╰ ${data.likes}`
-            );
-          } else {
-            return sendBeautifulMessage("\n[⚠️]➜ Failed to like the command.");
-          }
-        }
-
-        case "upload": {
-          const commandName = args[1];
-          if (!commandName) return sendBeautifulMessage("\n[⚠️]➜ Please provide a command name.\nExample: `goatstore upload testCmd`");
-          
-          const cleanCmdName = commandName.replace(/\.js$/i, "");
-          const commandPath = path.join(commandsDir, `${cleanCmdName}.js`);
-
-          if (!fs.existsSync(commandPath)) return sendBeautifulMessage(`\n❌ File '${cleanCmdName}.js' not found in modules/cmds directory.`);
-
-          try {
-            const code = fs.readFileSync(commandPath, 'utf8');
-            let commandFile;
-            try {
-              delete require.cache[require.resolve(commandPath)];
-              commandFile = require(commandPath);
-            } catch (err) {
-              return sendBeautifulMessage(`\n[⚠️]➜ Invalid command file structure: ${err.message}`);
-            }
-
-            const uploadData = {
-              itemName: commandFile.config?.name || cleanCmdName,
-              description: commandFile.config?.longDescription?.en || commandFile.config?.shortDescription?.en || "No description provided",
-              type: "GoatBot",
-              code: code,
-              authorName: commandFile.config?.author || "Unknown"
-            };
-
-            let response;
-            try {
-              response = await axios.post(`${GoatStor}/v1/paste`, uploadData);
-            } catch (postErr) {
-              response = await axios.post(`${GoatStor}/api/upload`, uploadData);
-            }
-
-            if (response.data && (response.data.success || response.data.itemID)) {
-              const itemID = response.data.itemID || response.data.id;
-              const link = response.data.link || `${GoatStor}/raw/${response.data.rawID || itemID}`;
-              
-              return sendBeautifulMessage(
-                "\n" +
-                `╭─❯ ✅ 𝗦𝘁𝗮𝘁𝘂𝘀\n╰ Command uploaded successfully!\n\n` +
-                `╭─❯ 👑 𝗡𝗮𝗺𝗲\n╰ ${uploadData.itemName}\n\n` +
-                `╭─❯ 🆔 𝗜𝗗\n╰ ${itemID}\n\n` +
-                `╭─❯ 👨‍💻 𝗔𝘂𝘁𝗵𝗼𝗿\n╰ ${uploadData.authorName}\n\n`  +
-                `╭─❯ 🔗 𝗥𝗮𝘄 𝗟𝗶𝗻𝗸\n╰ ${link}`
-              );
-            }
-            return sendBeautifulMessage("\n[⚠️]➜ Failed to upload the command. Server returned an invalid response.");
-          } catch (error) {
-            console.error("Upload error:", error?.response?.data || error.message);
-            return sendBeautifulMessage(`\n[⚠️]➜ Upload error: ${error?.response?.data?.message || error.message}`);
-          }
-        }
-
-        default:
-          return sendBeautifulMessage("\n[⚠️]➜ Invalid subcommand. Use `goatstore` menu for options");
+        return message.reply(ui.ok(
+          installed.result.replaced ? "𝗨𝗽𝗱𝗮𝘁𝗲𝗱 𝗳𝗿𝗼𝗺 𝗦𝘁𝗼𝗿𝗲" : "𝗜𝗻𝘀𝘁𝗮𝗹𝗹𝗲𝗱 𝗳𝗿𝗼𝗺 𝗦𝘁𝗼𝗿𝗲",
+          `📦 Name    : ${installed.command.name}`,
+          `🏷️ Version : v${installed.command.version || "N/A"}`,
+          `🆔 ID      : ${installed.command.id}`,
+          "🟢 Status  : 𝗔𝗖𝗧𝗜𝗩𝗘"
+        ));
       }
-    } catch (err) {
-      console.error("GoatStore Error:", err);
-      return sendBeautifulMessage("\n[⚠️]➜ An unexpected error occurred.");
+
+            if (["-a", "--author", "author"].includes(action)) {
+        const authorArgs = args.slice(1).map(String);
+        const hasPage = authorArgs.length > 1 && /^\d+$/.test(authorArgs[authorArgs.length - 1]);
+        const pageArg = hasPage ? authorArgs.pop() : "1";
+        const author = authorArgs.join(" ").trim();
+
+        if (!author) {
+          return message.reply(ui.warn("Author er naam dao.", "", `💡 Example: ${cs} -a xalman`));
+        }
+        if (!/^\d+$/.test(pageArg) || Number(pageArg) < 1) {
+          return message.reply(ui.warn("Page number 1 ba tar beshi hote hobe."));
+        }
+
+        const result = await listAuthorCommands(author, Number(pageArg));
+
+        if (!result.total) return message.reply(ui.info(`🔍 "${author}" er kono command nai.`));
+        if (result.page > result.totalPages) {
+          return message.reply(ui.warn(`Total ${result.total} ta command.`, `📄 Last page: ${result.totalPages}`));
+        }
+
+        const start = (result.page - 1) * PAGE_SIZE;
+        const authorArg = /\s/.test(author) ? `"${author}"` : author;
+        const nav = [];
+        if (result.page > 1) nav.push(`◀️ Prev : ${cs} -a ${authorArg} ${result.page - 1}`);
+        if (result.page < result.totalPages) nav.push(`▶️ Next : ${cs} -a ${authorArg} ${result.page + 1}`);
+
+        return message.reply(box(
+          `👤 𝗔𝘂𝘁𝗵𝗼𝗿 : ${author}`,
+          `📦 𝗧𝗼𝘁𝗮𝗹  : ${result.total} commands`,
+          `📄 𝗣𝗮𝗴𝗲   : ${result.page}/${result.totalPages}`,
+          "---",
+          "",
+          result.commands.map((c, i) => formatItem(c, start + i + 1)).join("\n\n"),
+          "",
+          ...(nav.length ? ["---", ...nav, ""] : []),
+          "---",
+          `💡 Install: ${cs} install <ID>`
+        ));
+      }
+
+            if (action === "search") {
+        const query = args.slice(1).join(" ").trim();
+        if (!query) return message.reply(ui.warn(`Usage: ${cs} search <command name>`));
+
+        const result = await requestJson(`/api/search?q=${encodeURIComponent(query)}`);
+        const items = Array.isArray(result.items) ? result.items.slice(0, 10) : [];
+
+        if (!items.length) return message.reply(ui.info(`🔍 "${query}" er kono result nai.`));
+
+        return message.reply(box(
+          `🔍 𝗤𝘂𝗲𝗿𝘆   : ${query}`,
+          `📦 𝗙𝗼𝘂𝗻𝗱   : ${result.total} results`,
+          `📄 𝗦𝗵𝗼𝘄𝗶𝗻𝗴 : ${items.length}`,
+          "---",
+          "",
+          items.map((c, i) => formatItem(c, i + 1)).join("\n\n"),
+          "",
+          "---",
+          `💬 Reply "1-${items.length}" → details`,
+          "💬 Reply \"install 1\" → install",
+          `💡 Or: ${cs} install <ID>`
+        ));
+      }
+
+            let id = "";
+      if (action === "show" || action === "raw") {
+        id = String(args[1] || "");
+        if (/^\d+$/.test(id)) {
+          const ordinal = Number(id);
+          const repliedIds = getCommandIdsFromReply(replyBody);
+          if (Number.isSafeInteger(ordinal) && ordinal >= 1 && ordinal <= repliedIds.length) {
+            id = repliedIds[ordinal - 1];
+          }
+        }
+      } else if (/^\d{1,20}$/.test(action)) {
+        const ordinal = Number(action);
+        const repliedIds = getCommandIdsFromReply(replyBody);
+        id = Number.isSafeInteger(ordinal) && ordinal >= 1 && ordinal <= repliedIds.length
+          ? repliedIds[ordinal - 1]
+          : action;
+      } else {
+        return message.reply(box(
+          "📖 𝗛𝗼𝘄 𝘁𝗼 𝘂𝘀𝗲",
+          "---",
+          "",
+          `🔍 ${cs} search <words>`,
+          `👁️ ${cs} show <id>`,
+          `📥 ${cs} install <id>`,
+          `🔗 ${cs} install <raw-url> [name.js]`,
+          `📤 ${cs} upload <name | --all>`,
+          `👤 ${cs} -a <author> [page]`,
+          "",
+          "---",
+          "💬 Result e reply diye 2 / install 2 likhte paro"
+        ));
+      }
+
+      if (!/^\d{1,20}$/.test(id)) {
+        return message.reply(ui.warn("Ekta valid ID dao.", "", `💡 Example: ${cs} show 27627`));
+      }
+
+      const command = await requestJson(`/api/commands/id/${encodeURIComponent(id)}`);
+      const rawUrl = `${API_BASE_URL}${getRawPath(command)}`;
+
+      return message.reply(box(
+        `📦 𝗡𝗮𝗺𝗲    : ${command.name}`,
+        `👤 𝗔𝘂𝘁𝗵𝗼𝗿  : ${command.author || command.authorSlug}`,
+        `🏷️ 𝗩𝗲𝗿𝘀𝗶𝗼𝗻 : ${command.version ? `v${command.version}` : "N/A"}`,
+        `🆔 ID: ${command.id}`,
+        "---",
+        "🔗 𝗥𝗮𝘄 𝗟𝗶𝗻𝗸:",
+        rawUrl,
+        "---",
+        "💬 Reply \"install 1\" → install",
+        `💡 ${cs} install ${command.id}`,
+        `💡 ${cs} install ${rawUrl} ${command.name}.js`
+      ));
+
+    } catch (error) {
+      if (error.status === 404) return message.reply(ui.fail("Ei ID te kono command nai."));
+      if (error.name === "TimeoutError") return message.reply(ui.fail("⏱️ Request timeout hoyeche.", "Pore abar try koro."));
+      console.error("[cmdstore]", error);
+      return message.reply(ui.fail(error.message));
     }
   }
 };
