@@ -195,7 +195,8 @@
     },
     "notes": "AI providers for RS AI 1.0. OpenHands runs first on real repair jobs (openhandsFirst), then Claude, Gemini, OpenAI. openhandsUseRepo=false keeps the cloud conversation in a scratch workspace and sends the file/error context in the prompt; set it to true only after the OpenHands account has GitHub connected. openhandsWaitSeconds is the maximum wait before falling back. Keys: type *fixer key <provider> <key> (stored in data/fixer.keys.json, git-ignored) or fill keys here. *fixer doctor live-tests everything.",
     "openhandsFirst": true,
-    "openhandsWaitSeconds": 300,
+    "openhandsWaitSeconds": 420,
+    "openhandsModel": "claude-sonnet-4-5",
     "openhandsUseRepo": false,
     "models": {
       "openai": "gpt-4.1"

@@ -129,6 +129,12 @@ function modelOf(provider) {
 	return fixerConfig()?.models?.[provider] || fixerConfig()?.model || PROVIDERS[provider]?.model || "";
 }
 
+function openhandsFirstOf() {
+const state = getState();
+if (typeof state.openhandsFirst === "boolean") return state.openhandsFirst;
+return fixerConfig()?.openhandsFirst !== false;
+}
+
 function providerOf() {
 	const wanted = getState().provider || fixerConfig()?.provider || "anthropic";
 	return PROVIDERS[wanted] ? wanted : "anthropic";
@@ -519,7 +525,7 @@ async function askAI(history, { engine = "" } = {}) {
 	const chain = providerChain(engine);
 	// an explicitly picked chat engine must not be preceded by the cloud agent
 	const explicitChat = Boolean(engine) && engine !== "openhands";
-	const openhandsFirst = !explicitChat && (chosen === "openhands" || fixerConfig()?.openhandsFirst !== false);
+	const openhandsFirst = !explicitChat && (chosen === "openhands" || openhandsFirstOf());
 	const task = [...history].reverse().find(m => m.role === "user")?.content;
 
 	// OpenHands fixes multi-file bugs better than any chat model, so give it the job first
@@ -668,17 +674,26 @@ async function startOpenHandsConversation(task) {
 	const base = openhandsBase();
 	// attaching the repo needs a GitHub connection on the OpenHands account, so it is opt-in
 	const repo = fixerConfig()?.openhandsUseRepo ? fixerConfig()?.repository : "";
-	const title = `RS AI: ${String(task).replace(/\s+/g, " ").slice(0, 60)}`;
+	const stamp = Math.random().toString(36).slice(2, 6);
+	const title = `RS AI: ${String(task).replace(/\s+/g, " ").slice(0, 50)} [${stamp}]`;
 	const body = {
 		initial_message: { content: [{ type: "text", text: String(task) }] },
 		title
 	};
 	if (repo) body.selected_repository = repo;
-
-	const start = await axios.post(`${base}/api/v1/app-conversations`, body, {
+	const model = fixerConfig()?.openhandsModel || "claude-sonnet-4-5";
+	// the account default is a small question-asking model, so ask for a capable one and degrade if refused
+	const post = (payload) => axios.post(`${base}/api/v1/app-conversations`, payload, {
 		headers: openhandsHeaders(),
 		timeout: 60000
 	});
+	let start;
+	try {
+		start = await post({ ...body, llm_model: model });
+	} catch (e) {
+		if (!e.response || e.response.status >= 500) throw e;
+		start = await post(body);
+	}
 
 	const conversationId = start.data?.app_conversation_id || await resolveConversationId(start.data, title);
 	if (!conversationId) throw new Error("OpenHands conversation শুরু হয়নি");
@@ -721,7 +736,7 @@ async function conversationStatus(conversationId) {
 
 async function askOpenHands(task, { waitMs = 300000, settleMs = 30000 } = {}) {
 	// the cloud agent has no idea about our reply format unless we spell it out
-    const brief = `${SYSTEM}\n\n--- কাজ ---\n${task}\n\n--- ফরম্যাট ---\nকম কথা, বেশি কাজ: সর্বোচ্চ ৩-৪ লাইন ব্যাখ্যা, তারপর সরাসরি ফাইল। ফাইল বদলালে পুরো ফাইলটা অবশ্যই <<<FILE path>>> ... <<<END>>> ব্লকে দাও, markdown fence দিও না।`;
+    const brief = `${SYSTEM}\n\n--- পরিবেশ ---\nতোমার sandbox-এ এই রেপো নেই, workspace খালি। ls, find, cat, git দিয়ে ফাইল খুঁজতে যেও না — যা দরকার সব নিচের কাজের অংশে দেওয়া আছে।\n\n--- কাজ ---\n${task}\n\n--- ফরম্যাট ---\nকম কথা, বেশি কাজ: সর্বোচ্চ ৩-৪ লাইন ব্যাখ্যা, তারপর সরাসরি ফাইল। ফাইল বদলালে পুরো ফাইলটা অবশ্যই <<<FILE path>>> ... <<<END>>> ব্লকে দাও, markdown fence দিও না। ফাইল না পেলে অজুহাত দিও না — দয়া করে যেটুকু কোড দেওয়া আছে সেটাই ঠিক করে দাও।`;
 	const { conversationId, url } = await startOpenHandsConversation(brief);
 	const base = openhandsBase();
 	const deadline = Date.now() + waitMs;
@@ -962,7 +977,7 @@ function statusText() {
 	});
 	const backups = fs.existsSync(backupRoot()) ? fs.readdirSync(backupRoot()).length : 0;
 	const chain = providerChain();
-const cloudFirst = provider === "openhands" || (fixerConfig()?.openhandsFirst !== false && apiKeyOf("openhands"));
+const cloudFirst = provider === "openhands" || (openhandsFirstOf() && Boolean(apiKeyOf("openhands")));
 const order = cloudFirst ? ["openhands", ...chain] : chain;
 	return `🤖 𝗥𝗦 𝗔𝗜 1.0
 provider: ${provider} | model: ${modelOf(provider)} | key: ${keyLabel}
@@ -1051,7 +1066,7 @@ return ask({ message, event, commandName, text: task, engine });
                 	const task = words.slice(1).join(" ").trim();
                 	if (!PROVIDERS[name])
                 		return message.reply(`❌ "${name}" নামে কোনো AI নেই\nআছে: ${Object.keys(PROVIDERS).join(", ")}\nযেমন: fixer provider gemini`);
-                	setState({ provider: name, model: "" });
+                	setState({ provider: name, model: "", openhandsFirst: name === "openhands" });
                 	const isCloud = name === "openhands";
                 	const note = isCloud ? "এখন থেকে ফিক্সের কাজ আগে OpenHands করবে" : "এখন থেকে OpenHands আগে চলবে না, এই AI দিয়েই কাজ হবে";
                 	if (apiKeyOf(name) === "") await message.reply(`⚠️ ${name} এর key সেট করা নেই — fixer key ${name} <key>`);
