@@ -425,8 +425,8 @@ async function listAuthorCommands(author, requestedPage) {
 
 module.exports = {
   config: {
-    name: "commandstore",
-    aliases: ["cs", "ogs", "cmdtore", "cmdstore"],
+    name: "nxstore",
+    aliases: ["nx"],
     version: "2.0.0",
     author: "xalman",
     countDown: 3,
