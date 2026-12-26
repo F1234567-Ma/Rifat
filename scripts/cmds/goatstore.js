@@ -9,7 +9,7 @@ function logError(...args) { if (DEBUG) console.error(...args); }
 module.exports = {
   config: {
     name: "goatstore",
-    aliases: ["gs", "cmdstore", "commandstore"],
+    aliases: ["gs"],
     version: "0.1",
     author: "rX",
     role: 2,
