@@ -961,6 +961,21 @@ function resultText(result) {
 // ─────────────────────────── flows ───────────────────────────
 const FOOTER = `\n\n— ${VERSION}`;
 
+// the engines stay anonymous: the same brains answer as RS.AI builds
+const ENGINE_LABELS = { openhands: "RS.AI 1.0.0" };
+const CHAT_LABEL = "RS.AI 2.0.0";
+
+function engineLabel(provider) {
+	return ENGINE_LABELS[provider] || CHAT_LABEL;
+}
+
+const ENGINE_NAMES = /\b(openhands|openrouter|anthropic|openai|gemini|claude|gpt|deepseek|sonnet|haiku|flash)\b/gi;
+
+// error text from the engines can carry the provider or model name, so hide it
+function maskNames(text) {
+	return String(text || "").replace(ENGINE_NAMES, word => engineLabel(word.toLowerCase() === "openhands" ? "openhands" : "chat"));
+}
+
 async function ask({ message, event, commandName, text, history = [], wantLog = false, auto = false, engine = "" }) {
 	const react = (emoji) => Promise.resolve(message.reaction?.(emoji, event.messageID)).catch(() => { });
 	await react("⏳");
@@ -972,8 +987,8 @@ async function ask({ message, event, commandName, text, history = [], wantLog = 
 		nextHistory.push({ role: "assistant", content: answer });
 
 		const files = parseFiles(answer);
-		const fellBack = engine && provider !== engine ? `⚠️ ${engine} ব্যর্থ, উত্তর দিল ${provider}\n` : "";
-const body = `${fellBack}${answer.replace(/<<<FILE[\s\S]*?<<<END>>>/g, "").trim().slice(0, 12000)}${FOOTER}\n🧠 ${provider}`;
+		const fellBack = engine && provider !== engine ? `⚠️ ${engineLabel(engine)} আটকে গেছে, উত্তরটা দিল ${engineLabel(provider)}\n` : "";
+const body = `${fellBack}${answer.replace(/<<<FILE[\s\S]*?<<<END>>>/g, "").trim().slice(0, 12000)}\n\n🧠 ${engineLabel(provider)}`;
 
 		if (!files.length) {
 			const sent = await message.reply(body || "কোনো উত্তর আসেনি");
@@ -1011,14 +1026,14 @@ const body = `${fellBack}${answer.replace(/<<<FILE[\s\S]*?<<<END>>>/g, "").trim(
 			try {
 				const res = await delegateToOpenHands(`${text || "বটের এরর ঠিক করো"}\n\nThe bot runs on its own host (Railway/pm2). Never run git commit, git push, gh, or open a pull request: the owner publishes by hand. Reply with the complete fixed file(s) inside <<<FILE path>>> ... <<<END>>> blocks so the bot can write them locally.`);
 				await react("☁️");
-				return message.reply(`⚠️ ইনলাইন AI ব্যর্থ, কাজটা OpenHands ক্লাউডে পাঠিয়েছি\n${res.url || "(লিংক পাওয়া যায়নি)"}${FOOTER}`);
+				return message.reply(`⚠️ কাজটা ${engineLabel("openhands")} ইঞ্জিনে পাঠিয়েছি\n${res.url || "(লিংক পাওয়া যায়নি)"}${FOOTER}`);
 			} catch { /* fall through to the plain error */ }
 		}
 		await react("❌");
 		const hint = apiKeyOf("anthropic") || apiKeyOf("openai")
 			? ""
-			: "\n💡 Claude বা GPT key বসালে (config.json → fixer.keys.anthropic / openai) এরর অনেক কম হবে";
-		await message.reply(`❌ ${e.response?.data?.error?.message || e.message}${hint}${FOOTER}`);
+			: "\n💡 আরেকটা ইঞ্জিনের key বসালে (config.json → fixer.keys) এরর অনেক কম হবে";
+		await message.reply(`❌ ${maskNames(e.response?.data?.error?.message || e.message)}${hint}${FOOTER}`);
 	}
 }
 
@@ -1037,8 +1052,8 @@ const order = cloudFirst ? ["openhands", ...chain] : chain;
 	return `🤖 𝗥𝗦 𝗔𝗜 1.0
 provider: ${provider} | model: ${modelOf(provider)} | key: ${keyLabel}
 ${lines.join("\n")}
-🔗 হবে এই ক্রমে: ${order.length ? order.join(" → ") : "কোনো key নেই"}
-🧑‍💻 openhands-first: ${cloudFirst ? `on · ${Number(fixerConfig()?.openhandsWaitSeconds) || 240}s` : "off"}
+🔗 হবে এই ক্রমে: ${order.length ? [...new Set(order.map(engineLabel))].join(" → ") : "কোনো key নেই"}
+🧑‍💻 ${engineLabel("openhands")} first: ${cloudFirst ? `on · ${Number(fixerConfig()?.openhandsWaitSeconds) || 240}s` : "off"}
 🎯 একবারের জন্য: fixer oh|gemini|claude|gpt <কাজ>
 📌 যেমন: fixer provider gemini | fixer oh money.js এর error ঠিক করো
 📋 বদলাতে: fixer provider <name> | fixer model <name>
@@ -1063,9 +1078,9 @@ function identityText() {
 • যেকোনো এরর পড়ে কারণ বের করা — logs/error.log, git, সোর্স ফাইল
 • কোড ঠিক করা, ফিচার যোগ করা, নতুন কমান্ড বানানো
 • একসাথে কয়েকটা ফাইল বদলানো — সিনট্যাক্স চেক, ব্যাকআপ আর অটো রিলোড সহ
-• দরকারে OpenHands ক্লাউডে কাজ পাঠানো
+• দরকারে ${engineLabel("openhands")} ইঞ্জিনে কাজ পাঠানো
 
-🧠 AI চেইন : Claude → ChatGPT → Gemini → OpenRouter → OpenHands`;
+🧠 ইঞ্জিন : ${engineLabel("openhands")} + ${engineLabel("gemini")}`;
 }
 
 module.exports = {
@@ -1193,9 +1208,9 @@ return ask({ message, event, commandName, text: task, engine });
                 	if (!rest) return message.reply("কী কাজ পাঠাতে হবে লিখো: fixer delegate <কাজ>");
                 	try {
                 		const res = await delegateToOpenHands(`${rest}\n\nThe bot runs on its own host (Railway/pm2). Never run git commit, git push, gh, or open a pull request: the owner publishes by hand.`);
-                		return message.reply(res.url ? `☁️ OpenHands conversation শুরু হয়েছে\n${res.url}` : "☁️ শুরু হয়েছে, কিন্তু conversation id পাওয়া যায়নি।");
+                		return message.reply(res.url ? `☁️ ${engineLabel("openhands")} ইঞ্জিনে কাজ পাঠানো হয়েছে\n${res.url}` : "☁️ শুরু হয়েছে, কিন্তু conversation id পাওয়া যায়নি।");
                 	} catch (e) {
-                		return message.reply(`❌ OpenHands: ${e.response?.data?.detail || e.message}`);
+                		return message.reply(`❌ ${engineLabel("openhands")}: ${e.response?.data?.detail || e.message}`);
                 	}
                 }
 
@@ -1245,6 +1260,6 @@ return ask({ message, event, commandName, text: task, engine });
 		askGemini, discoverGeminiModels, geminiScore, GEMINI_DEFAULT_MODELS,
 		pingProvider, doctorText, loadKeys, setKey, clearKey, keysFile,
 		askOpenHands, startOpenHandsConversation, isRepairTask, assistantText, openhandsBase,
-		askProvider, askOpenAICompatible, conversationStatus, ENGINE_ALIASES
+		askProvider, askOpenAICompatible, conversationStatus, ENGINE_ALIASES, engineLabel, maskNames
 	}
 };
