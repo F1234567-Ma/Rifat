@@ -217,7 +217,8 @@ module.exports = function (defaultFuncs, api, ctx) {
         throw new Error("sendMusicSticker: no real Messenger song_id for \"" + (t.title || "") +
           "\" — sticker not sent (would render as text/wrong song)");
       const url = t && (t.audioUrl || t.progressive_download_url || t.url);
-      if (!url) throw new Error("sendMusicSticker: pass a searchMusic result or a track with a playable audio URL");
+      if (!url && wantMode !== "sticker")
+        throw new Error("sendMusicSticker: pass a searchMusic result or a track with a playable audio URL");
       const title = t.title || "", artist = t.artist || "";
       const caption = artist ? title + " — " + artist : title;
       const songId = t.raw_song_id || t.songId || t.song_id || t.audio_cluster_id || t.id; // sticker/both: raw only (checked above)
@@ -233,7 +234,7 @@ module.exports = function (defaultFuncs, api, ctx) {
         }
         try {
           stickerInfo = await api.sendMessage({
-            body: artist ? artist + " - " + title : title,
+            body: "",
             musicSticker: {
               songId, title, artist,
               startTimeMs: t.startTimeMs != null ? t.startTimeMs : (t.start_time != null ? t.start_time : 0),

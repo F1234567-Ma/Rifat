@@ -13,6 +13,7 @@ var ALLOWED = {
     emojiSize: true, body: true, mentions: true, location: true,
     replyToMessage: true, forwardAttachmentIds: true,
     textEffect: true, power_up_style: true,
+    musicSticker: true, metadataDataclass: true,
     // accepted for compatibility with callers that tune the upload path;
     // this sender always uploads first and never falls back to caption-only text
     instant: true, attachmentRequired: true
@@ -285,6 +286,29 @@ module.exports = function (defaultFuncs, api, ctx) {
                 }
             }
             if (!payload0.attachment_fbids.length) delete payload0.attachment_fbids;
+        }
+
+        // Messenger music sticker: plain send_type 1 carrying the XMA vinyl
+        // card dataclass plus the XMA source ids. Without both the card is
+        // dropped server-side and the bubble renders as text.
+        if (msg.musicSticker && typeof msg.musicSticker === 'object') {
+            var ms = msg.musicSticker;
+            payload0.source = 65537;
+            payload0.initiating_source = 1;
+            payload0.metadata_dataclass = JSON.stringify({
+                xma_music_sticker_message_metadata: {
+                    song_id: String(ms.songId || ms.song_id || ''),
+                    start_time: String(ms.startTimeMs != null ? ms.startTimeMs : (ms.start_time != null ? ms.start_time : 0)),
+                    song_title: String(ms.title || ms.song_title || ''),
+                    song_subtitle: String(ms.subtitle || ms.artist || ms.song_subtitle || ''),
+                    is_explicit: Boolean(ms.explicit != null ? ms.explicit : ms.is_explicit)
+                }
+            });
+            payload0.logging_metadata = {
+                feature_tags: ['IS_NOT_DIALTONE'],
+                last_answered_call_ms: '0',
+                last_thread_activity_ms: String(Date.now())
+            };
         }
 
         var tasks = [

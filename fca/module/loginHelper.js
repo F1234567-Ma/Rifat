@@ -1288,6 +1288,9 @@ function loginHelper(appState, Cookie, email, password, globalOptions, callback)
           });
         });
         logger(`Loaded ${loaded} FCA API methods${skipped ? `, skipped ${skipped} duplicates` : ""}`);
+        // sendMessage understands msg.musicSticker (XMA vinyl card), so
+        // sendMusicSticker may use the native sticker path.
+        if (api.sendMessage) api.musicCardSupported = true;
         if (api.listenMqtt) {
           api._listenMqttRaw = api.listenMqtt;
           api.listen = api.listenMqtt;

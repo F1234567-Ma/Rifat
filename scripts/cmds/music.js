@@ -188,8 +188,11 @@ module.exports = {
 					return await reply(getLang("noCard"));
 				}
 				let tracks = [];
-				try { tracks = await api.searchMusic(query, { limit: 20 }); } catch (err) { logErr("sticker search", err); }
-				const track = Array.isArray(tracks) && tracks.length ? tracks[0] : null;
+				try { tracks = await api.searchMusic(query, { limit: 20, product: "FB_NOTES" }); } catch (err) { logErr("sticker search", err); }
+				if (!Array.isArray(tracks) || !tracks.length) {
+					try { tracks = await api.searchMusic(query, { limit: 20 }); } catch (err) { logErr("sticker search 2", err); }
+				}
+				const track = (Array.isArray(tracks) && (tracks.find(t => t && t.raw_song_id) || tracks[0])) || null;
 				if (!track) {
 					react("❌");
 					return await reply(getLang("noCardTrack"));
