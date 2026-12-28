@@ -6,6 +6,6 @@ const s = global.GoatBot.stats = global.GoatBot.stats || {
 module.exports = {
 	data: s,
 	onEvent(ev) { s.events++; const n = Date.now(); s.lastEventAt = n; if (ev && ev.isE2EE) s.lastE2eeAt = n; else s.lastRegularAt = n; },
-	onCommand(name) { s.commands++; s.perCommand[name] = (s.perCommand[name] || 0) + 1; },
+	onCommand(name) { s.commands++; s.perCommand = s.perCommand || {}; s.perCommand[name] = (s.perCommand[name] || 0) + 1; },
 	onError(name, err) { s.errors++; s.lastErrorAt = Date.now(); s.lastError = `${name}: ${(err && err.message) || err}`.slice(0, 200); }
 };

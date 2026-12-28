@@ -128,7 +128,17 @@ module.exports = async function (api, createLine) {
 	console.log(header("💻 SYSTEM READY"));
 
 	if (api && typeof api._connectE2EEAndMerge === "function" && global.GoatBot.config.e2ee?.enable !== false) {
-		await api._connectE2EEAndMerge();
+		// The native connect can block on a locked account; startup must not wait
+		// for it — the watchdog keeps retrying in the background.
+		const connected = await Promise.race([
+			api._connectE2EEAndMerge().then(() => true),
+			new Promise(resolve => {
+				const timer = setTimeout(() => resolve(false), 90000);
+				if (timer.unref) timer.unref();
+			})
+		]);
+		if (connected === false)
+			log.warn("E2EE", "E2EE inbox still connecting — the watchdog keeps retrying in the background");
 	}
 
 	return {

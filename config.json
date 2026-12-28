@@ -117,6 +117,10 @@
   "autoRefreshFbstate": true,
   "autoReloginWhenChangeAccount": false,
   "autoRestartWhenListenMqttError": true,
+  "resilience": {
+    "enable": true,
+    "notes": "Long-run watchdog: reconnects the E2EE inbox, refreshes a silent listener, trims caches and restarts the process if the heap runs away. Keep true for 24/7 bots."
+  },
   "restartListenMqtt": {
     "enable": false,
     "timeRestart": 3600000,

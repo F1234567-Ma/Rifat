@@ -76,7 +76,19 @@ module.exports = async function (databaseType, userModel, api, fakeGraphql) {
 					switch (databaseType) {
 						case "mongodb":
 						case "sqlite": {
-							let dataCreated = await userModel.create(userData);
+							let dataCreated;
+							try {
+								dataCreated = await userModel.create(userData);
+							}
+							catch (err) {
+								// Two processes (bot + dashboard) can insert the same id at once;
+								// the loser of that race just adopts the stored document.
+								if (err?.code != 11000)
+									throw err;
+								dataCreated = await userModel.findOne({ userID });
+								if (!dataCreated)
+									throw err;
+							}
 							dataCreated = databaseType === "mongodb" ?
 								_.omit(dataCreated._doc, ["_id", "__v"]) :
 								dataCreated.get({ plain: true });

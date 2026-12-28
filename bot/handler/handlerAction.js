@@ -44,9 +44,17 @@ module.exports = (
 
     v3stats.onEvent(event);
     const message = createFuncMessage(api, event);
-    await handlerCheckDB(usersData, threadsData, event);
 
-    const handlerChat = await handlerEvents(event, message);
+    let handlerChat;
+    try {
+      await handlerCheckDB(usersData, threadsData, event);
+      handlerChat = await handlerEvents(event, message);
+    } catch (err) {
+      // one bad event must never kill the listener for everybody
+      require("../errorLog.js").write("handlerAction", err);
+      v3stats.onError("handler", err);
+      return;
+    }
     if (!handlerChat) return;
 
     const {

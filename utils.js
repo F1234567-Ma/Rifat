@@ -268,7 +268,7 @@ function getPrefix(threadID) {
 	let prefix = global.GoatBot.config.prefix;
 	const threadData = global.db.allThreadData.find(t => t.threadID == threadID);
 	if (threadData)
-		prefix = threadData.data.prefix || prefix;
+		prefix = threadData.data?.prefix || prefix;
 	return prefix;
 }
 

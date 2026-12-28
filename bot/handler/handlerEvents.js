@@ -1,6 +1,7 @@
 const fs = require("fs-extra");
 const path = require("path");
 const nullAndUndefined = [undefined, null];
+const { ensureThreadData, ensureUserData } = require("./handlerCheckData.js");
 // const { config } = global.GoatBot;
 // const { utils } = global;
 
@@ -54,7 +55,7 @@ function getRoleConfig(utils, command, isGroup, threadData, commandName) {
 	}
 
 	if (isGroup)
-		roleConfig.onStart = threadData.data.setRole?.[commandName] ?? roleConfig.onStart;
+		roleConfig.onStart = threadData?.data?.setRole?.[commandName] ?? roleConfig.onStart;
 
 	for (const key of ["onChat", "onStart", "onReaction", "onReply"]) {
 		if (roleConfig[key] == undefined)
@@ -103,10 +104,10 @@ function isBannedOrOnlyAdmin(userData, threadData, senderID, threadID, isGroup, 
 		if (
 			threadData.data?.onlyAdminBox === true
 			&& !(threadData.adminIDs || []).includes(senderID)
-			&& !(threadData.data.ignoreCommanToOnlyAdminBox || []).includes(commandName)
+			&& !(threadData.data?.ignoreCommanToOnlyAdminBox || []).includes(commandName)
 		) {
 			// check if only admin box
-			if (!threadData.data.hideNotiMessageOnlyAdminBox)
+			if (!threadData.data?.hideNotiMessageOnlyAdminBox)
 				notify("onlyAdminBox", null, null, null, lang);
 			return true;
 		}
@@ -160,41 +161,24 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 
 		const senderID = event.userID || event.senderID || event.author;
 
-		let threadData = global.db.allThreadData.find(t => t.threadID == threadID);
-		let userData = global.db.allUserData.find(u => u.userID == senderID);
+		// Every event needs thread/user data, but a failed lookup used to throw
+		// here and silently kill that thread for the rest of the run.
+		// ensureThreadData/ensureUserData always return a usable object.
+		let threadData = await ensureThreadData(threadsData, threadID, { isE2EE: event.isE2EE === true });
+		let userData = await ensureUserData(usersData, senderID);
 
-		if (!userData && !isNaN(senderID))
-			userData = await usersData.create(senderID);
-
-		// E2EE threads aren't queryable via getThreadInfo/Graph API — that's
-		// what was hanging command processing forever. Skip DB thread
-		// creation for them and use safe defaults instead (same pattern as
-		// ST-BOT's working E2EE implementation).
-		if (event.isE2EE) {
-			if (!threadData)
-				threadData = { settings: {}, data: {}, adminIDs: [], members: [], banned: { status: false } };
-			if (!userData)
-				userData = { userID: senderID, name: "", exp: 0, money: 0, banned: { status: false }, settings: {}, data: {} };
-		}
-		else {
-			if (!threadData && !isNaN(threadID)) {
-				if (global.temp.createThreadDataError.includes(threadID))
-					return;
-				threadData = await threadsData.create(threadID);
-				global.db.receivedTheFirstMessage[threadID] = true;
-			}
-			else {
-				if (
-					autoRefreshThreadInfoFirstTime === true
-					&& !global.db.receivedTheFirstMessage[threadID]
-				) {
-					global.db.receivedTheFirstMessage[threadID] = true;
-					await threadsData.refreshInfo(threadID);
-				}
-			}
+		if (
+			autoRefreshThreadInfoFirstTime === true
+			&& !event.isE2EE
+			&& !threadData.isFallback
+			&& !isNaN(threadID)
+			&& !global.db.receivedTheFirstMessage[threadID]
+		) {
+			global.db.receivedTheFirstMessage[threadID] = true;
+			threadsData.refreshInfo(threadID).catch(() => { });
 		}
 
-		if (typeof threadData.settings.hideNotiMessage == "object")
+		if (typeof threadData.settings?.hideNotiMessage == "object")
 			hideNotiMessage = threadData.settings.hideNotiMessage;
 
 		// Mark the incoming message as read/seen before the bot replies —
@@ -246,7 +230,7 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 				return body_.replace(new RegExp(`^${prefix_}(\\s+|)${commandName_}`, "i"), "").trim();
 			}
 		};
-		const langCode = threadData.data.lang || config.language || "en";
+		const langCode = threadData?.data?.lang || config.language || "en";
 
 		function createMessageSyntaxError(commandName) {
 			message.SyntaxError = async function () {
@@ -291,7 +275,7 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 			let commandName = args.shift().toLowerCase();
 			let command = GoatBot.commands.get(commandName) || GoatBot.commands.get(GoatBot.aliases.get(commandName));
 			// ———————— CHECK ALIASES SET BY GROUP ———————— //
-			const aliasesData = threadData.data.aliases || {};
+			const aliasesData = threadData?.data?.aliases || {};
 			for (const cmdName in aliasesData) {
 				if (aliasesData[cmdName].includes(commandName)) {
 					command = GoatBot.commands.get(cmdName);
@@ -387,12 +371,10 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 			try {
 				// analytics command call
 				(async () => {
-					const analytics = await globalData.get("analytics", "data", {});
-					if (!analytics[commandName])
-						analytics[commandName] = 0;
-					analytics[commandName]++;
+					const analytics = await globalData.get("analytics", "data", {}) || {};
+					analytics[commandName] = (analytics[commandName] || 0) + 1;
 					await globalData.set("analytics", analytics, "data");
-				})();
+				})().catch(() => { });
 
 				createMessageSyntaxError(commandName);
 				const getText2 = createGetText2(langCode, `${process.cwd()}/languages/cmds/${langCode}.js`, prefix, command);

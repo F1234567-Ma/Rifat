@@ -5,8 +5,39 @@
  */
 
 
-process.on('unhandledRejection', error => console.log(error));
-process.on('uncaughtException', error => console.log(error));
+const errorLog = require("./bot/errorLog.js");
+
+// A single stray rejection must not take the bot down, but a tight crash loop
+// is worse than a clean restart: after too many fatal errors in a short window
+// the supervisor is asked to start a fresh process instead of limping on.
+let fatalCount = 0;
+let fatalWindowStart = Date.now();
+function onFatal(kind, error) {
+        errorLog.write(kind, error);
+        const now = Date.now();
+        if (now - fatalWindowStart > 10 * 60 * 1000) {
+                fatalWindowStart = now;
+                fatalCount = 0;
+        }
+        fatalCount++;
+        console.log(`[${kind}]`, error && error.message ? error.message : error);
+        if (fatalCount > 25) {
+                errorLog.write("crashLoop", new Error("too many fatal errors in 10 minutes — restarting the process"));
+                process.exit(2);
+        }
+}
+process.on('unhandledRejection', error => onFatal('unhandledRejection', error));
+process.on('uncaughtException', error => onFatal('uncaughtException', error));
+
+for (const signal of ["SIGINT", "SIGTERM"]) {
+        process.on(signal, async () => {
+                try {
+                        await global.GoatBot?.fcaApi?.stopListening?.();
+                }
+                catch { /* shutting down anyway */ }
+                process.exit(0);
+        });
+}
 
 const axios = require("axios");
 const fs = require("fs-extra");

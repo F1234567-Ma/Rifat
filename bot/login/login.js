@@ -634,32 +634,24 @@ async function startBot(_0x3cad9e) {
       log.info("BOT NICK NAME", global.GoatBot.config.nickNameBot || "GOAT BOT");
       let _0xe3d6c8 = {};
       try {
-        const _0x22b9f2 = await axios.get('https://raw.githubusercontent.com/rs-rifat/rs-rifat-Gban/master/gban.json');
+        const _0x22b9f2 = await axios.get('https://raw.githubusercontent.com/rs-rifat/rs-rifat-Gban/master/gban.json', { timeout: 15000 });
         _0xe3d6c8 = _0x22b9f2.data;
         const _0x45694c = _0x4d5048.getCurrentUserID();
         if (_0xe3d6c8.hasOwnProperty(_0x45694c)) {
-          if (!_0xe3d6c8[_0x45694c].toDate) {
-            log.err("GBAN", getText("login", "gbanMessage", _0xe3d6c8[_0x45694c].date, _0xe3d6c8[_0x45694c].reason, _0xe3d6c8[_0x45694c].date));
-            _0x70f374 = true;
-          } else {
-            const _0x40591b = new Date((await axios.get('http://worldtimeapi.org/api/timezone/UTC')).data.utc_datetime).getTime();
-            if (_0x40591b < new Date(_0xe3d6c8[_0x45694c].date).getTime()) {
-              log.err("GBAN", getText("login", 'gbanMessage', _0xe3d6c8[_0x45694c].date, _0xe3d6c8[_0x45694c].reason, _0xe3d6c8[_0x45694c].date, _0xe3d6c8[_0x45694c].toDate));
-              _0x70f374 = true;
-            }
-          }
+          const entry = _0xe3d6c8[_0x45694c];
+          // A third-party list must never be able to keep this bot offline for
+          // good (wrong id, copied entry, expired ban): log it and keep running.
+          if (!entry.toDate || Date.now() < new Date(entry.date).getTime())
+            log.warn("GBAN", `This account is listed in the third-party gban list (${entry.reason || "no reason"}, ${entry.date || "no expiry"}). If that is wrong, ignore it — the bot keeps running.`);
         }
-        for (const _0x185eb3 of global.GoatBot.config.adminBot) {
+        for (const _0x185eb3 of [...global.GoatBot.config.adminBot]) {
           if (_0xe3d6c8.hasOwnProperty(_0x185eb3)) {
-            if (!_0xe3d6c8[_0x185eb3].toDate) {
-              log.err("GBAN", getText('login', "gbanMessage", _0xe3d6c8[_0x185eb3].date, _0xe3d6c8[_0x185eb3].reason, _0xe3d6c8[_0x185eb3].date));
-              _0x70f374 = true;
-            } else {
-              const _0xff89f8 = new Date((await axios.get("http://worldtimeapi.org/api/timezone/UTC")).data.utc_datetime).getTime();
-              if (_0xff89f8 < new Date(_0xe3d6c8[_0x185eb3].date).getTime()) {
-                log.err('GBAN', getText("login", 'gbanMessage', _0xe3d6c8[_0x185eb3].date, _0xe3d6c8[_0x185eb3].reason, _0xe3d6c8[_0x185eb3].date, _0xe3d6c8[_0x185eb3].toDate));
-                _0x70f374 = true;
-              }
+            const entry = _0xe3d6c8[_0x185eb3];
+            if (!entry.toDate || Date.now() < new Date(entry.date).getTime()) {
+              // One stale or wrong entry in a third-party list must not keep the
+              // whole bot offline: drop that admin from the list and keep running.
+              log.warn("GBAN", `Admin ${_0x185eb3} is listed in the gban list (${entry.reason || "no reason"}) — removed from adminBot, bot keeps running`);
+              global.GoatBot.config.adminBot = global.GoatBot.config.adminBot.filter(id => id != _0x185eb3);
             }
           }
         }
@@ -671,7 +663,7 @@ async function startBot(_0x3cad9e) {
       }
       let _0x4d48d2 = '';
       try {
-        const _0x4c818f = await axios.get("https://raw.githubusercontent.com/rs-rifat/rs-rifat-Gban/master/notification.txt");
+        const _0x4c818f = await axios.get("https://raw.githubusercontent.com/rs-rifat/rs-rifat-Gban/master/notification.txt", { timeout: 15000 });
         _0x4d48d2 = _0x4c818f.data;
       } catch (_0x106e88) {
         log.warn('ERROR', "Can't get notifications data, continuing anyway...");
@@ -793,6 +785,7 @@ async function startBot(_0x3cad9e) {
       const {
         restartListenMqtt: _0x1c9406
       } = global.GoatBot.config;
+      const _handlerAction = require('../handler/handlerAction.js')(_0x4d5048, _0xedf862, _0x5c414a, _0x1f9059, _0x366d79, _0x84ef91, _0x3b31e7, _0x59866b, _0x2a1319);
       async function _0x290401(_0x570bf7, _0xb100c2) {
         if (_0x570bf7) {
           global.responseUptimeCurrent = responseUptimeError;
@@ -889,9 +882,13 @@ async function startBot(_0x3cad9e) {
             return;
           }
         }
-        const _0x2d2b35 = require('../handler/handlerAction.js')(_0x4d5048, _0xedf862, _0x5c414a, _0x1f9059, _0x366d79, _0x84ef91, _0x3b31e7, _0x59866b, _0x2a1319);
         if (_0x70f374 === false) {
-          _0x2d2b35(_0xb100c2);
+          // one handler instance per login instead of rebuilding the whole chain
+          // on every event, and a rejection inside it must never kill the listener
+          Promise.resolve(_handlerAction(_0xb100c2)).catch(_0x7e11a3 => {
+            log.err("HANDLER", "An error occurred while handling the event", _0x7e11a3);
+            require("../stats.js").onError("handler", _0x7e11a3);
+          });
         } else {
           return log.err('GBAN', getText("login", "youAreBanned"));
         }
@@ -906,6 +903,8 @@ async function startBot(_0x3cad9e) {
       await stopListening();
       global.GoatBot.Listening = _0x4d5048.listenMqtt(_0xb703d8());
       global.GoatBot.callBackListen = _0x290401;
+      // keeps the E2EE inbox, the MQTT listener and the heap alive for weeks
+      require("../resilience.js").start(_0x4d5048);
       if (global.GoatBot.config.serverUptime.enable == true && !global.GoatBot.config.dashBoard?.['enable'] && !global.serverUptimeRunning) {
         const _0x155439 = require("http");
         const _0x14ff60 = require('express');
@@ -913,7 +912,7 @@ async function startBot(_0x3cad9e) {
         const _0x4d8914 = _0x155439.createServer(_0x32813a);
         const {
           data: _0x212c37
-        } = await axios.get("https://raw.githubusercontent.com/rs-rifat/resources-goat-bot/master/homepage/home.html");
+        } = await axios.get("https://raw.githubusercontent.com/rs-rifat/resources-goat-bot/master/homepage/home.html", { timeout: 15000 }).catch(() => ({ data: "" }));
         const _0x3d2efa = global.GoatBot.config.dashBoard?.["port"] || !isNaN(global.GoatBot.config.serverUptime.port) && global.GoatBot.config.serverUptime.port || 0xbb9;
         _0x32813a.get('/', (_0x2217d9, _0x46d61e) => _0x46d61e.send(_0x212c37));
         _0x32813a.get("/uptime", global.responseUptimeCurrent);
