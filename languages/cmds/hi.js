@@ -563,7 +563,7 @@ module.exports = {
 	update: {
 		description: "Bot update karein",
 		text: {
-			noUpdates: "✅ | Aap GoatBot V2 (v%1) ka latest version use kar rahe hain.",
+			noUpdates: "✅ | Aap RS. CHAT BOT V3 (v%1) ka latest version use kar rahe hain.",
 			updatePrompt: "💫 | Aap version %1 use kar rahe hain. Naya version %2 available hai. Update karna chahte hain?\n\n⬆️ | Ye files update hongi:\n%3%4"
 		}
 	},

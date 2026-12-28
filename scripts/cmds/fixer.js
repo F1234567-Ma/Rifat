@@ -548,10 +548,10 @@ async function askProvider(provider, history) {
 	return askOpenAICompatible({ baseURL: PROVIDERS.openai.baseURL, key, model, history });
 }
 
-function providerChain() {
-	const chosen = providerOf();
-	const rest = PRIORITY.filter(p => p !== chosen);
-	return [chosen, ...rest].filter(p => p !== "openhands" && apiKeyOf(p));
+function providerChain(engine) {
+	const picked = PROVIDERS[engine] ? engine : providerOf();
+	const rest = PRIORITY.filter(p => p !== picked);
+	return [picked, ...rest].filter(p => p !== "openhands" && apiKeyOf(p));
 }
 
 async function askAI(history, { engine = "" } = {}) {
@@ -589,8 +589,8 @@ async function askAI(history, { engine = "" } = {}) {
 			const reason = e.response?.data?.error?.message || e.response?.data?.message || e.message;
 			failures.push(`${provider}: ${String(reason).slice(0, 120)}`);
 			setState({ lastError: failures[failures.length - 1] });
-			// a bad request or a rejected key will fail everywhere, stop early
-			if (e.response?.status === 400 || e.response?.status === 403) break;
+			// 400/403 is usually one engine's key or model name; the next
+			// engine in the chain may still answer, so keep going.
 		}
 	}
 	throw new Error(`সব AI ব্যর্থ হলো → ${failures.join(" | ")}`);

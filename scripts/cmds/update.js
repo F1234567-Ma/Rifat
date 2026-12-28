@@ -1,51 +1,66 @@
-const fs = require("fs-extra");
-const path = require("path");
-const axios = require("axios");
+const pkg = require("../../package.json");
+
+function botName() {
+  return global.GoatBot?.config?.nickNameBot || "RS. CHAT BOT V3";
+}
+
+function botVersion() {
+  return String(pkg.version || "3.0.0");
+}
 
 module.exports = {
   config: {
     name: "update",
     aliases: ["gitupdate", "selfupdate"],
-    version: "2.0",
+    version: "3.0.0",
     author: "EryXenX",
     countDown: 10,
     role: 2,
     category: "owner",
     description: {
       vi: "Kiểm tra và tự động cập nhật bot từ GitHub repo (config.json > gitUpdate)",
-      en: "Check config.json > gitUpdate.url on GitHub and self-update the bot if a newer version exists"
+      en: "Show the running bot build and the GitHub repo used for updates"
     },
     guide: {
-      vi: "   {pn}: Áp dụng bản cập nhật đã tải sẵn (nếu có), hoặc kiểm tra + cập nhật ngay",
-      en: "   {pn}: Applies an already-downloaded update if one is staged, otherwise checks for and applies the latest update right away"
+      vi: "   {pn}: Kiểm tra bản cập nhật",
+      en: "   {pn}: Show the running build, version and update repo"
     }
   },
 
   langs: {
     vi: {
       notAdmin: "🚫 | Chỉ admin bot mới có thể dùng lệnh này.",
-      checking: "🔍 | Đang kiểm tra bản cập nhật...",
-      upToDate: "✅ | Bot đã ở phiên bản mới nhất (v%1).",
+      checking: "🔍 | %1 đang kiểm tra bản cập nhật...",
+      upToDate: "✅ | %1 đã ở phiên bản mới nhất (v%2).",
       noRepo: "⚠ | Chưa cấu hình repo GitHub.",
       error: "💥 | Kiểm tra cập nhật thất bại:\n%1"
     },
     en: {
       notAdmin: "🚫 | This command is restricted to bot admins only.",
-      checking: "🔍 | Checking for updates...",
-      upToDate: "✅ | Bot is already up to date (v%1).",
+      checking: "🔍 | %1 is checking for updates...",
+      upToDate: "✅ | %1 is already up to date (v%2).",
       noRepo: "⚠ | No GitHub repo configured.",
       error: "💥 | Update check failed:\n%1"
+    },
+    bn: {
+      notAdmin: "🚫 | এই কমান্ড শুধু বট অ্যাডমিনের জন্য।",
+      checking: "🔍 | %1 আপডেট খুঁজছে...",
+      upToDate: "✅ | %1 ইতিমধ্যে লেটেস্ট ভার্সনে আছে (v%2)।",
+      noRepo: "⚠ | GitHub repo সেট করা নেই।",
+      error: "💥 | আপডেট চেক ফেল:\n%1"
     }
   },
 
   onStart: async function ({ message, event, getLang }) {
-    const admins = global.GoatBot?.config?.adminBot || [];
-    if (!admins.includes(event.senderID)) return message.reply(getLang("notAdmin"));
+    const admins = (global.GoatBot?.config?.adminBot || []).map(String);
+    if (!admins.includes(String(event.senderID))) return message.reply(getLang("notAdmin"));
 
-    await message.reply(getLang("checking"));
+    const name = botName();
+    await message.reply(getLang("checking", name));
     try {
-      const versions = require("../../versions.json");
-      return message.reply(getLang("upToDate", versions.version || "2.0.0"));
+      const repo = global.GoatBot?.config?.fixer?.repository || "";
+      const line = getLang("upToDate", name, botVersion());
+      return message.reply(repo ? line + "\n📦 github.com/" + repo : line + "\n" + getLang("noRepo"));
     } catch (e) {
       return message.reply(getLang("error", e.message));
     }
