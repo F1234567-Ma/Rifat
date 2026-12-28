@@ -232,20 +232,36 @@ module.exports = function (defaultFuncs, api, ctx) {
           unsupported.code = "MUSIC_CARD_UNSUPPORTED";
           throw unsupported;
         }
-        try {
-          stickerInfo = await api.sendMessage({
-            body: "",
-            musicSticker: {
-              songId, title, artist,
-              startTimeMs: t.startTimeMs != null ? t.startTimeMs : (t.start_time != null ? t.start_time : 0),
-              explicit: Boolean(t.explicit != null ? t.explicit : t.is_explicit)
-            }
-          }, threadID);
-        } catch (e) {
+        // An ack with no messageID means the card never landed (the
+        // E2EE bridge used to swallow it as empty text; a rejected
+        // XMA task acks the same way). Never report that as success:
+        // retry once, then surface the failure -> ❌ react + error.
+        let stickerErr = null;
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          try {
+            stickerInfo = await api.sendMessage({
+              body: "",
+              musicSticker: {
+                songId, title, artist,
+                startTimeMs: t.startTimeMs != null ? t.startTimeMs : (t.start_time != null ? t.start_time : 0),
+                explicit: Boolean(t.explicit != null ? t.explicit : t.is_explicit)
+              }
+            }, threadID);
+            if (stickerInfo && stickerInfo.messageID) { stickerErr = null; break; }
+            stickerErr = new Error(
+              "music sticker send returned no messageID (song_id=" + songId +
+              ", title=\"" + title + "\") — card did not land");
+          } catch (e) {
+            stickerErr = e;
+          }
+          console.error("[fca-music] native sticker send attempt " + attempt + "/2 failed:",
+            stickerErr && (stickerErr.message || stickerErr));
+          if (attempt < 2) await new Promise(r => setTimeout(r, 700));
+        }
+        if (stickerErr) {
           // No legacy caption fallback: that sent plain text
           // (user rejected). Surface the failure -> ❌ react.
-          console.error("[fca-music] native sticker send failed:", e && (e.message || e));
-          throw e;
+          throw stickerErr;
         }
         if (wantMode === "sticker") {
           const out = { messageID: stickerInfo && stickerInfo.messageID, stickerMessageID: stickerInfo && stickerInfo.messageID, threadID: String(threadID), songID: songId, title, artist, mode: "sticker" };

@@ -297,6 +297,36 @@ module.exports = function (defaultFuncs, api, ctx) {
       }
     }
 
+    // Messenger music sticker (same XMA payload as socket/sendMessage.js
+    // and @eryxenxdev/fca-v2). This sender is normally shadowed by the
+    // socket override, but if that override ever fails to load, the
+    // sticker must not silently drop here either.
+    if (m.musicSticker && typeof m.musicSticker === "object") {
+      const ms = m.musicSticker;
+      payload0.source = 65537;
+      payload0.initiating_source = 1;
+      payload0.metadata_dataclass = JSON.stringify({
+        xma_music_sticker_message_metadata: {
+          song_id: String(ms.songId || ms.song_id || ""),
+          start_time: String(ms.startTimeMs != null ? ms.startTimeMs : (ms.start_time != null ? ms.start_time : 0)),
+          song_title: String(ms.title || ms.song_title || ""),
+          song_subtitle: String(ms.subtitle || ms.artist || ms.song_subtitle || ""),
+          is_explicit: Boolean(ms.explicit != null ? ms.explicit : ms.is_explicit)
+        }
+      });
+      payload0.logging_metadata = {
+        feature_tags: ["IS_NOT_DIALTONE"],
+        last_answered_call_ms: "0",
+        last_thread_activity_ms: String(Date.now())
+      };
+    }
+    if (m.metadataDataclass && typeof m.metadataDataclass === "object" && !m.musicSticker) {
+      payload0.metadata_dataclass = JSON.stringify(Object.assign(
+        { media_accessibility_metadata: { alt_text: null } },
+        m.metadataDataclass
+      ));
+    }
+
     const content = {
       app_id: "2220391788200892",
       payload: {

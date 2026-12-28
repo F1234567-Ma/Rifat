@@ -528,6 +528,14 @@ class E2EEBridge {
     async sendMessage(threadId, msg, replyToMessageId) {
         this.ensureConnected();
 
+        // Fail closed instead of silently dropping the card: this bridge
+        // forwards only text + attachments, so a music-sticker send used
+        // to go out as an empty text message. Callers (socket
+        // sendMessage) route these over MQTT instead.
+        if (msg && typeof msg === "object" && (msg.musicSticker || msg.metadataDataclass)) {
+            throw new Error("music sticker/metadata dataclass is not supported over E2EE; send via MQTT");
+        }
+
         const text = typeof msg === "string" ? msg : (msg && msg.body != null ? String(msg.body) : "");
         const attachment = (msg && typeof msg === "object") ? (msg.attachment || null) : null;
 

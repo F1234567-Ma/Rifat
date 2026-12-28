@@ -125,11 +125,28 @@ function buildMentionData(msg, baseBody) {
 }
 
 function extractIdsFromPayload(payload) {
-    var messageID = null, threadID = null;
+    var messageID = null, threadID = null, error = null;
     function walk(node) {
-        if (!Array.isArray(node)) return;
+        if (typeof node === "string") {
+            // XMA / music-sticker acks may carry the id only as a bare
+            // "mid...." string, with no replaceOptimisticMessage step.
+            if (!messageID && /^mid\./.test(node)) messageID = node;
+            return;
+        }
+        if (!Array.isArray(node)) {
+            if (node && typeof node === "object") {
+                for (var k of Object.keys(node)) walk(node[k]);
+            }
+            return;
+        }
         if (node[0] === 5 && (node[1] === "replaceOptimsiticMessage" || node[1] === "replaceOptimisticMessage")) {
             messageID = String(node[3]);
+        }
+        if (node[0] === 5 && node[1] === "markOptimisticMessageFailed" && !error) {
+            // Server rejected the task (e.g. bad XMA dataclass). Without
+            // this the ack resolved as success with a null messageID:
+            // green tick in chat, no sticker.
+            error = String(node[3] || "Message could not be sent");
         }
         if (node[0] === 5 && node[1] === "writeCTAIdToThreadsTable") {
             var candidate = node[2];
@@ -138,7 +155,26 @@ function extractIdsFromPayload(payload) {
         for (var i = 0; i < node.length; i++) walk(node[i]);
     }
     try { walk(payload && payload.step); } catch (_) { }
-    return { threadID, messageID };
+    return { threadID, messageID, error };
+}
+
+function waitForMqttConnection(ctx, timeout) {
+    timeout = timeout || 15000;
+    // Re-read ctx.mqttClient while waiting: a reconnect REPLACES the
+    // client object, so publishing on the instance captured at call
+    // time can wait on a dead client forever.
+    return new Promise((resolve, reject) => {
+        var deadline = Date.now() + timeout;
+        var poll = () => {
+            var client = (ctx && ctx.mqttClient) || global.mqttClient;
+            if (client && client.connected) return resolve(client);
+            if (Date.now() >= deadline) {
+                return reject(new Error("MQTT connection timed out after " + timeout + "ms"));
+            }
+            setTimeout(poll, 250);
+        };
+        poll();
+    });
 }
 
 function publishLsRequestWithAck(mqttClient, content, requestId, timeout) {
@@ -161,6 +197,10 @@ function publishLsRequestWithAck(mqttClient, content, requestId, timeout) {
                     // An ack without a message id means Facebook rejected the
                     // task; reporting that as success showed a green tick and
                     // no message in chat.
+                    if (!extracted.messageID && extracted.error) {
+                        reject(new Error('sendMessage rejected: ' + extracted.error));
+                        return;
+                    }
                     if (!extracted.messageID && payload && payload.error) {
                         reject(new Error('sendMessage rejected: ' + JSON.stringify(payload.error).slice(0, 300)));
                         return;
@@ -190,11 +230,15 @@ module.exports = function (defaultFuncs, api, ctx) {
     }
 
     async function sendViaMqtt(msg, threadID, replyToMessage) {
-        var mqttClient = ctx.mqttClient || global.mqttClient;
-        if (!mqttClient) throw new Error('MQTT client not available');
+        var mqttClient = await waitForMqttConnection(ctx, 15000);
 
         var baseBody = msg.body != null ? String(msg.body) : "";
-        var requestId = Math.floor(100 + Math.random() * 900);
+        // Monotonic ids like the real client (and @eryxenxdev/fca-v2):
+        // random request ids collided under burst, and a fixed
+        // task_id 400/401 on every send lets the server dedupe or
+        // reject later tasks in the same queue.
+        ctx.wsReqNumber = (ctx.wsReqNumber || 0) + 1;
+        var requestId = ctx.wsReqNumber;
         var epoch = (BigInt(Date.now()) << 22n).toString();
 
         var payload0 = {
@@ -335,7 +379,7 @@ module.exports = function (defaultFuncs, api, ctx) {
                 label: '46',
                 payload: JSON.stringify(payload0),
                 queue_name: String(threadID),
-                task_id: 400,
+                task_id: (ctx.wsTaskNumber = (ctx.wsTaskNumber || 0) + 1),
                 failure_count: null
             },
             {
@@ -346,7 +390,7 @@ module.exports = function (defaultFuncs, api, ctx) {
                     sync_group: 1
                 }),
                 queue_name: String(threadID),
-                task_id: 401,
+                task_id: (ctx.wsTaskNumber = (ctx.wsTaskNumber || 0) + 1),
                 failure_count: null
             }
         ];
@@ -422,6 +466,17 @@ module.exports = function (defaultFuncs, api, ctx) {
         var useE2EEGroup = !isSingleUser && api.e2ee && typeof api.e2ee.isKnownE2EEGroup === "function" &&
             api.e2ee.isKnownE2EEGroup(String(threadID)) && typeof api.e2ee.isConnected === "function" && api.e2ee.isConnected();
         useE2EE = useE2EE || useE2EEGroup;
+
+        // Music stickers / metadata dataclasses must NOT go through the
+        // E2EE bridge: it only forwards body text + attachments, so a
+        // { body: "", musicSticker } send arrived there as an empty text
+        // message and the sticker silently vanished (audio worked
+        // because attachments ARE forwarded). The XMA card only exists
+        // on the Lightspeed MQTT task below, same as @eryxenxdev/fca-v2.
+        if (useE2EE && (msg.musicSticker || msg.metadataDataclass)) {
+            logger.warn("sendMessage", "music sticker/metadata dataclass: bypassing E2EE bridge, sending via MQTT");
+            useE2EE = false;
+        }
 
         if (useE2EE) {
             try {
