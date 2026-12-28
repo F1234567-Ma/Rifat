@@ -240,8 +240,9 @@ module.exports = function (defaultFuncs, api, ctx) {
         //   xma          captured form, empty body (friend FCA)
         //   xma-merged   empty body + accessibility dataclass + numeric
         //   xma-alt-id   empty body + catalogue id instead of raw song_id
-        //   url-card     send_type 6 playable card, audio URL in `url`
         //   share-card   OldMessage message_share_attachment/fromURI
+        // NO send_type-6 url-card: live 2026-12-28 it acked and
+        // rendered as a raw fbcdn link, stopping the walk.
         // NO caption-body XMA variant: live 2026-12-28 it acked and
         // rendered as plain text "Akash — Tanveer Evan, Piran Khan",
         // stopping the walk before the card variants.
@@ -257,9 +258,6 @@ module.exports = function (defaultFuncs, api, ctx) {
         ];
         if (t.id && String(t.id) !== String(songId)) {
           variants.push({ name: "xma-alt-id", msg: { body: "", musicSticker: Object.assign({}, stickerBase, { songId: String(t.id) }) } });
-        }
-        if (t.audioUrl) {
-          variants.push({ name: "url-card", msg: { body: "", musicCardUrl: t.audioUrl } });
         }
 
         let stickerErr = null;
@@ -284,7 +282,7 @@ module.exports = function (defaultFuncs, api, ctx) {
         if (stickerErr && t.audioUrl && typeof api.OldMessage === "function") {
           try {
             stickerInfo = await new Promise((res, rej) => {
-              api.OldMessage({ body: caption, url: t.audioUrl }, threadID,
+              api.OldMessage({ body: "", url: t.audioUrl }, threadID,
                 (err, data) => err ? rej(err) : res(data), null, false);
             });
             if (stickerInfo && stickerInfo.messageID) {
