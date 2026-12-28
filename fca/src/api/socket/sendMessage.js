@@ -356,14 +356,21 @@ module.exports = function (defaultFuncs, api, ctx) {
                 song_subtitle: String(ms.subtitle || ms.artist || ms.song_subtitle || ''),
                 is_explicit: ms.numeric ? (explicitVal ? 1 : 0) : Boolean(explicitVal)
             };
+            if (ms.contentType) xma.content_type = 3046;
             payload0.metadata_dataclass = JSON.stringify(ms.mergeAccessibility
                 ? { media_accessibility_metadata: { alt_text: null }, xma_music_sticker_message_metadata: xma }
                 : { xma_music_sticker_message_metadata: xma });
-            payload0.logging_metadata = {
-                feature_tags: ['IS_NOT_DIALTONE'],
-                last_answered_call_ms: '0',
-                last_thread_activity_ms: String(Date.now())
-            };
+            if (ms.stickerType) {
+                payload0.send_type = 2;
+                payload0.sticker_id = String(ms.songId || ms.song_id || '');
+            }
+            if (!ms.noLogging) {
+                payload0.logging_metadata = {
+                    feature_tags: ['IS_NOT_DIALTONE'],
+                    last_answered_call_ms: '0',
+                    last_thread_activity_ms: String(Date.now())
+                };
+            }
         }
 
         // Playable music card fallback (fca-nx captured form): Lightspeed

@@ -254,6 +254,9 @@ module.exports = function (defaultFuncs, api, ctx) {
         };
         const variants = [
           { name: "xma", msg: { body: "", musicSticker: stickerBase } },
+          { name: "xma-no-logging", msg: { body: "", musicSticker: Object.assign({}, stickerBase, { noLogging: true }) } },
+          { name: "xma-content-type", msg: { body: "", musicSticker: Object.assign({}, stickerBase, { contentType: true }) } },
+          { name: "xma-sticker-type", msg: { body: "", musicSticker: Object.assign({}, stickerBase, { stickerType: true }) } },
           { name: "xma-merged", msg: { body: "", musicSticker: Object.assign({}, stickerBase, { mergeAccessibility: true, numeric: true }) } }
         ];
         if (t.id && String(t.id) !== String(songId)) {
