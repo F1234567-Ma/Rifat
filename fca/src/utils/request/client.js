@@ -19,8 +19,30 @@ const client = wrapper(
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Fresh HTTPS agent for external downloads (music audio from
+// fbcdn): a new agent per attempt so one stuck/aborted socket
+// pool cannot make every retry fail the same way. If a proxy
+// agent was configured via setProxy(), return a fresh proxy
+// agent for the same proxy instead of bypassing it.
+function getFreshExternalHttpsAgent() {
+  const configured = client.defaults && client.defaults.httpsAgent;
+  if (configured && configured.proxy) {
+    try {
+      const { HttpsProxyAgent } = require("https-proxy-agent");
+      const href = typeof configured.proxy === "string"
+        ? configured.proxy
+        : configured.proxy.href;
+      if (href) return new HttpsProxyAgent(href);
+    } catch {}
+    return configured;
+  }
+  const agent = new (require("https").Agent)({ keepAlive: false, maxSockets: 8 });
+  return agent;
+}
+
 module.exports = {
   jar,
   client,
   delay,
+  getFreshExternalHttpsAgent,
 };

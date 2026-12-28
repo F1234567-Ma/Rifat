@@ -25,7 +25,11 @@ function safeName(s) {
 }
 
 function freshAgent() {
-  try { return require("../../request/client").getFreshExternalHttpsAgent(); } catch { return undefined; }
+  // Fresh agent per download attempt: a shared maxSockets=1 agent
+  // made every retry fail identically (live 2026-12-26). This
+  // repo keeps the request client at ../../utils/request/client.
+  try { return require("../../utils/request/client").getFreshExternalHttpsAgent(); } catch {}
+  try { return new (require("https").Agent)({ keepAlive: false, maxSockets: 8 }); } catch { return undefined; }
 }
 function downloadHeaders(ua, start, end) {
   const h = {

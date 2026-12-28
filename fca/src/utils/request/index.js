@@ -1,6 +1,6 @@
 "use strict";
 
-const { jar, client } = require("./client");
+const { jar, client, getFreshExternalHttpsAgent } = require("./client");
 const { cleanGet, get, post, postFormData } = require("./methods");
 const { makeDefaults } = require("./defaults");
 const { setProxy } = require("./proxy");
@@ -14,4 +14,5 @@ module.exports = {
   setProxy,
   makeDefaults,
   client,
+  getFreshExternalHttpsAgent,
 };
