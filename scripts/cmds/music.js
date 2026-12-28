@@ -1,201 +1,271 @@
 const axios = require("axios");
+const yt = require("./assets/yt");
 
 const MAX_BYTES = 60 * 1024 * 1024;
 const MIME_EXT = {
-"audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/m4a": "m4a",
-"audio/mpeg": "mp3", "audio/mp3": "mp3",
-"audio/ogg": "ogg", "audio/opus": "opus", "audio/wav": "wav", "audio/x-wav": "wav"
+	"audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/m4a": "m4a",
+	"audio/mpeg": "mp3", "audio/mp3": "mp3",
+	"audio/ogg": "ogg", "audio/opus": "opus", "audio/webm": "webm",
+	"audio/wav": "wav", "audio/x-wav": "wav"
 };
 
 const URL_FIELDS = [
-"audioUrl", "audio_url", "audio", "playableUrl", "playable_url",
-"progressiveDownloadUrl", "progressive_download_url", "previewUrl",
-"preview_url", "downloadUrl", "download_url", "streamUrl", "stream_url", "url"
+	"audioUrl", "audio_url", "audio", "playableUrl", "playable_url",
+	"progressiveDownloadUrl", "progressive_download_url", "previewUrl",
+	"preview_url", "downloadUrl", "download_url", "streamUrl", "stream_url", "url"
 ];
 
-function audioUrlOf(track) {
-if (!track || typeof track !== "object") return null;
-const found = URL_FIELDS.map(f => track[f]).find(u => typeof u === "string" && /^https?:\/\//i.test(u));
-return found || null;
-}
-
-function labelOf(track) {
-const title = track && track.title ? String(track.title) : "";
-const artist = track && track.artist ? String(track.artist) : "";
-if (title && artist) return `${title} — ${artist}`;
-return title || artist || "";
-}
-
-function fileFor(track, contentType) {
-const title = (track && track.title ? String(track.title) : "music").replace(/[^\w\- ]+/g, "").trim().slice(0, 40) || "music";
-const ext = MIME_EXT[String(contentType || "").split(";")[0].trim().toLowerCase()] || "m4a";
-return `${title}.${ext}`;
-}
-
-// fbcdn aborts gzip/br streams mid-file, so ask for identity bytes and keep one
-// predictable download instead of the old segmented downloader.
-async function fetchAudioBuffer(url, tries = 2) {
-let lastErr;
-for (let i = 0; i < tries; i++) {
-try {
-const res = await axios.get(url, {
-responseType: "arraybuffer",
-timeout: 60000,
-maxContentLength: MAX_BYTES,
-maxBodyLength: MAX_BYTES,
-proxy: false,
-headers: {
-Accept: "*/*",
-"Accept-Encoding": "identity",
-"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-Referer: "https://www.facebook.com/"
-}
-});
-const buffer = Buffer.from(res.data);
-if (!buffer.length) throw new Error("empty audio response");
-return { buffer, contentType: res.headers["content-type"] || "" };
-} catch (err) {
-lastErr = err;
-if (i + 1 < tries) await new Promise(r => setTimeout(r, 700));
-}
-}
-throw lastErr;
-}
-
 function logErr(step, err) {
-try { console.error("[music] " + step + ": " + ((err && (err.message || err.error || err.code)) || err)); } catch (_) { }
+	try { console.error("[music] " + step + ": " + ((err && (err.message || err.error || err.code)) || err)); } catch (_) { }
+}
+
+function fbAudioUrl(track) {
+	if (!track || typeof track !== "object") return null;
+	return URL_FIELDS.map(f => track[f]).find(u => typeof u === "string" && /^https?:\/\//i.test(u)) || null;
+}
+
+function labelOf(title, artist, fallback) {
+	if (title && artist) return title + " — " + artist;
+	return title || artist || fallback || "";
+}
+
+function fileFor(title, contentType) {
+	const base = String(title || "music").replace(/[^\w\- ]+/g, "").trim().slice(0, 40) || "music";
+	const ext = MIME_EXT[String(contentType || "").split(";")[0].trim().toLowerCase()] || "m4a";
+	return base + "." + ext;
+}
+
+// fbcdn cuts gzip/br streams mid-file, so ask for identity bytes.
+async function fetchBuffer(url, tries = 2) {
+	let lastErr;
+	for (let i = 0; i < tries; i++) {
+		try {
+			const res = await axios.get(url, {
+				responseType: "arraybuffer",
+				timeout: 60000,
+				maxContentLength: MAX_BYTES,
+				maxBodyLength: MAX_BYTES,
+				proxy: false,
+				headers: {
+					Accept: "*/*",
+					"Accept-Encoding": "identity",
+					"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+					Referer: "https://www.facebook.com/"
+				}
+			});
+			const buffer = Buffer.from(res.data);
+			if (!buffer.length) throw new Error("empty audio response");
+			return { buffer, contentType: res.headers["content-type"] || "" };
+		} catch (err) {
+			lastErr = err;
+			if (i + 1 < tries) await new Promise(r => setTimeout(r, 700));
+		}
+	}
+	throw lastErr;
+}
+
+function bufferFromStream(stream) {
+	return new Promise((resolve, reject) => {
+		const chunks = [];
+		let size = 0;
+		stream.on("data", c => {
+			size += c.length;
+			if (size > MAX_BYTES) {
+				try { stream.destroy(); } catch (_) { }
+				return reject(new Error("file too large"));
+			}
+			chunks.push(c);
+		});
+		stream.on("end", () => resolve(Buffer.concat(chunks)));
+		stream.on("error", reject);
+	});
+}
+
+// Facebook catalogue first (it also gives the raw song id the sticker needs),
+// YouTube second so any song name still plays.
+async function fromCatalogue(api, query) {
+	if (typeof api.searchMusic !== "function") throw new Error("api.searchMusic nei");
+	const tracks = await api.searchMusic(query, { limit: 20 });
+	const track = Array.isArray(tracks) && tracks.length ? tracks[0] : null;
+	if (!track) return null;
+	const url = fbAudioUrl(track);
+	if (!url && !Buffer.isBuffer(track.buffer)) return null;
+	const got = Buffer.isBuffer(track.buffer)
+		? { buffer: track.buffer, contentType: "audio/mp4" }
+		: await fetchBuffer(url);
+	const title = track.title || query;
+	return {
+		engine: "catalogue",
+		track,
+		title,
+		artist: track.artist || "",
+		buffer: got.buffer,
+		contentType: got.contentType
+	};
+}
+
+async function fromYouTube(query) {
+	const results = await yt.search(query, 3);
+	if (!results.length) return null;
+	const video = results[0];
+	const info = await yt.getInfo(video.id);
+	const format = yt.pickFormat(info.formats || [], "audio");
+	const buffer = await bufferFromStream(yt.streamOf(info, "audio"));
+	return {
+		engine: "youtube",
+		videoId: video.id,
+		title: (info.videoDetails && info.videoDetails.title) || video.title || query,
+		artist: (video.author && typeof video.author === "string" ? video.author : (video.author && video.author.name) || ""),
+		buffer,
+		contentType: (format && format.mimeType ? String(format.mimeType).split(";")[0] : "audio/mp4")
+	};
 }
 
 module.exports = {
-config: {
-name: "music",
-aliases: ["ms", "msticker", "musics"],
-version: "3.0.0",
-author: "RS Rifat",
-countDown: 5,
-role: 0,
-shortDescription: "Search a song and send it as audio or a music sticker",
-longDescription: "Searches the Messenger music catalogue and sends the best match as a playable audio bubble; -s asks for the music sticker card.",
-category: "media",
-guide: {
-en: "   {pn} <song name> → audio\n   {pn} -s <song name> → music sticker\n   {pn} dbg <song name> → search/download report\n   Example: {pn} akash  |  {pn} -s akash"
-}
-},
+	config: {
+		name: "music",
+		aliases: ["ms", "msticker", "musics"],
+		version: "4.0.0",
+		author: "RS Rifat",
+		countDown: 5,
+		role: 0,
+		shortDescription: "Send a song as audio, or as a music sticker with -s",
+		longDescription: "Searches the Messenger music catalogue and YouTube, then sends the best match as a playable audio bubble. -s sends the Messenger music sticker and never falls back to audio.",
+		category: "media",
+		guide: {
+			en: "   {pn} <song name> → audio\n   {pn} -s <song name> → music sticker\n   {pn} dbg <song name> → pipeline report\n   Example: {pn} akash  |  {pn} -s akash"
+		}
+	},
 
-langs: {
-en: {
-noApi: "⚠️ | Music search load hoyni (api.searchMusic nei).",
-guide: "🎵 Music\n\n{pn} <song name> → audio\n{pn} -s <song name> → music sticker\n{pn} dbg <song name> → test report\n\nExample:\n {pn} akash",
-notFound: "❌ | \"%1\" er jonno kono gaan paoa jayni.",
-noUrl: "❌ | \"%1\" er audio URL paoa jayni.",
-stickerUnsupported: "🎵 | Music sticker card ei version e support kore na, tai audio pathalam.",
-failed: "❌ | Pathano gelo na: %1",
-dbg: "🔎 \"%1\"\nsearch: %2 result\n1. %3\nurl: %4\ndownload: %5\nsend: %6"
-}
-},
+	langs: {
+		en: {
+			guide: "🎵 Music\n\n{pn} <song name> → audio\n{pn} -s <song name> → music sticker\n{pn} dbg <song name> → test report\n\nExample:\n {pn} akash",
+			notFound: "❌ | \"%1\" er jonno kono gaan paoa jayni (catalogue + YouTube dutoi try korechi).",
+			noCard: "❌ | Music sticker pathano jacche na — ei FCA build e music card (XMA) support nei. Chat e audio pathano hobe na; card support add holei -s kaj korbe.",
+			noCardTrack: "❌ | Music sticker er jonno ei gaan ti Messenger catalogue e paini, tai card banano jacche na.",
+			failed: "❌ | %1",
+			dbg: "🔎 \"%1\"\ncatalogue: %2\nyoutube: %3\nresult: %4\nsize: %5\nupload: %6"
+		}
+	},
 
-onStart: async function ({ api, event, args, message, getLang }) {
-const { threadID, messageID } = event;
+	onStart: async function ({ api, event, args, message, getLang }) {
+		const { threadID, messageID } = event;
+		const reply = async text => {
+			try { return await message.reply(text); }
+			catch (err) {
+				logErr("reply", err);
+				try { return await api.sendMessage(text, threadID); } catch (e2) { logErr("reply2", e2); }
+			}
+		};
+		const react = emoji => {
+			try {
+				const p = api.setMessageReaction(emoji, messageID, () => { }, true);
+				if (p && p.catch) p.catch(() => { });
+			} catch (_) { }
+		};
 
-if (typeof api.searchMusic !== "function")
-return message.reply(getLang("noApi"));
+		try {
+			let parts = args.slice();
+			let mode = "audio";
+			const first = (parts[0] || "").toLowerCase();
+			if (["-s", "--sticker", "-sticker", "/s", "sticker"].includes(first)) {
+				mode = "sticker";
+				parts = parts.slice(1);
+			} else if (["dbg", "debug", "test"].includes(first)) {
+				mode = "debug";
+				parts = parts.slice(1);
+			}
 
-let parts = args.slice();
-let mode = "audio";
-const first = (parts[0] || "").toLowerCase();
-if (["-s", "--sticker", "-sticker", "/s", "sticker"].includes(first)) {
-mode = "sticker";
-parts = parts.slice(1);
-} else if (["dbg", "debug", "test"].includes(first)) {
-mode = "debug";
-parts = parts.slice(1);
-}
+			const query = parts.join(" ").trim();
+			if (!query) return await reply(getLang("guide"));
 
-const query = parts.join(" ").trim();
-if (!query) return message.reply(getLang("guide"));
+			react("⏳");
 
-const react = emoji => {
-try {
-const p = api.setMessageReaction(emoji, messageID, () => { }, true);
-if (p && p.catch) p.catch(() => { });
-} catch (_) { }
-};
+			// ---- sticker: card or nothing, never a plain audio substitute ----
+			if (mode === "sticker") {
+				if (api.musicCardSupported !== true || typeof api.sendMusicSticker !== "function") {
+					react("❌");
+					return await reply(getLang("noCard"));
+				}
+				let tracks = [];
+				try { tracks = await api.searchMusic(query, { limit: 20 }); } catch (err) { logErr("sticker search", err); }
+				const track = Array.isArray(tracks) && tracks.length ? tracks[0] : null;
+				if (!track) {
+					react("❌");
+					return await reply(getLang("noCardTrack"));
+				}
+				try {
+					await api.sendMusicSticker(track, threadID, { mode: "sticker" });
+					return react("🎵");
+				} catch (err) {
+					logErr("sticker send", err);
+					react("❌");
+					return await reply(getLang("failed", "sticker: " + ((err && (err.message || err.error)) || "error")));
+				}
+			}
 
-react("⏳");
+			// ---- debug: report both engines and the upload result ----
+			if (mode === "debug") {
+				let catalogue = "empty", youtube = "empty", audio = null;
+				try {
+					const got = await fromCatalogue(api, query);
+					catalogue = got ? "ok: " + labelOf(got.title, got.artist) : "empty";
+					audio = got;
+				} catch (err) { catalogue = "❌ " + ((err && (err.message || err.code)) || "error"); }
+				if (!audio) {
+					try {
+						const got = await fromYouTube(query);
+						youtube = got ? "ok: " + labelOf(got.title, got.artist) : "empty";
+						audio = got;
+					} catch (err) { youtube = "❌ " + ((err && (err.message || err.code)) || "error"); }
+				}
+				let upload = "-";
+				if (audio) {
+					try {
+						const ids = await api.uploadAttachment({
+							buffer: audio.buffer,
+							filename: fileFor(audio.title, audio.contentType),
+							contentType: audio.contentType || "audio/mp4"
+						});
+						const id = Array.isArray(ids) ? ids[0] : ids;
+						upload = id && typeof id === "object" ? Object.keys(id).find(k => /_id$|^id$|fbid/.test(k)) || "object" : "ok";
+					} catch (err) { upload = "❌ " + ((err && (err.message || err.error)) || "error"); }
+				}
+				react("🔎");
+				return await reply(getLang("dbg", query, catalogue, youtube, audio ? audio.engine : "none",
+					audio ? (audio.buffer.length / 1048576).toFixed(2) + " MB" : "-", upload));
+			}
 
-let tracks;
-try {
-tracks = await api.searchMusic(query, { limit: 20 });
-} catch (err) {
-logErr("search", err);
-react("❌");
-return message.reply(getLang("failed", err && (err.message || err.error) || "search error"));
-}
+			// ---- audio: catalogue first, YouTube as the fallback ----
+			let audio = null;
+			try { audio = await fromCatalogue(api, query); } catch (err) { logErr("catalogue", err); }
+			if (!audio) {
+				try { audio = await fromYouTube(query); } catch (err) { logErr("youtube", err); }
+			}
+			if (!audio) {
+				react("❌");
+				return await reply(getLang("notFound", query));
+			}
 
-if (!Array.isArray(tracks) || !tracks.length) {
-react("❌");
-return message.reply(getLang("notFound", query));
-}
-
-const track = tracks[0];
-const audioUrl = audioUrlOf(track);
-if (!audioUrl && !Buffer.isBuffer(track.buffer)) {
-react("❌");
-return message.reply(getLang("noUrl", track.title || query));
-}
-
-if (mode === "debug") {
-let report = "—";
-try {
-const got = Buffer.isBuffer(track.buffer) ? { buffer: track.buffer, contentType: "audio/mp4" } : await fetchAudioBuffer(audioUrl);
-report = `${(got.buffer.length / 1048576).toFixed(2)} MB (${got.contentType || "unknown"})`;
-} catch (err) {
-report = "❌ " + (err && (err.message || err.code) || "download error");
-}
-react("🔎");
-return message.reply(getLang("dbg", query, tracks.length, labelOf(track) || track.title || "-",
-audioUrl ? String(audioUrl).split("?")[0].slice(0, 90) : "buffer",
-report, typeof api.sendMessage === "function" ? "ok" : "missing"));
-}
-
-let audio = null;
-try {
-audio = Buffer.isBuffer(track.buffer)
-? { buffer: track.buffer, contentType: "audio/mp4" }
-: await fetchAudioBuffer(audioUrl);
-} catch (err) {
-logErr("download", err);
-react("❌");
-return message.reply(getLang("failed", "download: " + (err && (err.message || err.code) || "error")));
-}
-
-if (mode === "sticker" && api.musicCardSupported === true && typeof api.sendMusicSticker === "function") {
-try {
-await api.sendMusicSticker(track, threadID, { mode: "sticker" });
-return react("🎵");
-} catch (err) {
-if (!err || err.code !== "MUSIC_CARD_UNSUPPORTED") {
-react("❌");
-return message.reply(getLang("failed", err && (err.message || err.error) || "sticker error"));
-}
-}
-}
-
-try {
-await api.sendMessage({
-body: labelOf(track),
-attachment: {
-buffer: audio.buffer,
-filename: fileFor(track, audio.contentType),
-contentType: audio.contentType || "audio/mp4"
-}
-}, threadID);
-react("🎵");
-if (mode === "sticker") return message.reply(getLang("stickerUnsupported"));
-} catch (err) {
-logErr("send", err);
-react("❌");
-return message.reply(getLang("failed", err && (err.message || err.error) || "send error"));
-}
-}
+			try {
+				await api.sendMessage({
+					body: labelOf(audio.title, audio.artist),
+					attachment: {
+						buffer: audio.buffer,
+						filename: fileFor(audio.title, audio.contentType),
+						contentType: audio.contentType || "audio/mp4"
+					}
+				}, threadID);
+				return react("🎵");
+			} catch (err) {
+				logErr("send", err);
+				react("❌");
+				return await reply(getLang("failed", "send: " + ((err && (err.message || err.error)) || "error")));
+			}
+		} catch (err) {
+			logErr("fatal", err);
+			react("❌");
+			await reply("❌ | music error: " + ((err && (err.message || err.error)) || err));
+		}
+	}
 };
