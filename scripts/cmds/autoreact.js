@@ -48,13 +48,13 @@ const emojiRules = [
 { e: ["👍", "👌", "🙏"], r: "like" }
 ];
 const textRules = [
-{ k: ["haha", "lol", "moja", "xd"], r: "haha" },
-{ k: ["sad", "kharap", "mon kharap", "cry"], r: "sad" },
-{ k: ["love", "valobasi", "valobasha", "miss"], r: "love" },
-{ k: ["care", "adore", "shonali"], r: "care" },
-{ k: ["rag", "angry", "rage"], r: "angry" },
-{ k: ["wow", "omg"], r: "wow" },
-{ k: ["ok", "yes", "okay", "hmm"], r: "like" }
+{ k: ["haha", "lol", "moja", "xd", "hasi", "hasir", "funny"], r: "haha" },
+{ k: ["sad", "kharap", "mon kharap", "cry", "dukkho", "koshto", "kanna"], r: "sad" },
+{ k: ["love", "valobasi", "valobasha", "bhalobasha", "miss"], r: "love" },
+{ k: ["care", "adore", "shonali", "sundor", "wish"], r: "care" },
+{ k: ["rag", "angry", "rage", "raag", "khepa"], r: "angry" },
+{ k: ["wow", "omg", "woww", "obak"], r: "wow" },
+{ k: ["ok", "yes", "okay", "hmm", "thik", "acha", "accha"], r: "like" }
 ];
 
 let react = null;

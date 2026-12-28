@@ -49,7 +49,7 @@ module.exports = {
 
     if (!SUPPORTED.some(link => text.startsWith(link))) return;
 
-    api.setMessageReaction("🐤", event.messageID, () => {}, true);
+    api.setMessageReaction("like", event.messageID);
     const startTime = Date.now();
 
     try {
