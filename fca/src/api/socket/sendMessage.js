@@ -340,13 +340,23 @@ module.exports = function (defaultFuncs, api, ctx) {
             if (!payload0.attachment_fbids.length) delete payload0.attachment_fbids;
         }
 
-        // Messenger music sticker: plain send_type 1 carrying the XMA vinyl
-        // card dataclass plus the XMA source ids. Without both the card is
-        // dropped server-side and the bubble renders as text.
+        // Messenger music sticker: native shape live-verified in
+        // @eryxenxdev/fca-v2 (2026-12-25/26): send_type 2 (sticker),
+        // text null, MusicPicker navigation_chain, dataclass_params
+        // logging IS_NOT_DIALTONE. The previous shape here (send_type 1
+        // + caption text + top-level logging_metadata, no
+        // navigation_chain) rendered as plain "artist - title" text
+        // with no card (live 2026-12-28, *ms -s akash). The caption
+        // body the caller passes must NOT reach the payload.
         if (msg.musicSticker && typeof msg.musicSticker === 'object') {
             var ms = msg.musicSticker;
             payload0.source = 65537;
             payload0.initiating_source = 1;
+            if (!ms.legacy) {
+                payload0.send_type = 2;
+                payload0.text = null;
+                payload0.text_has_links = 0;
+            }
             var startMs = ms.startTimeMs != null ? ms.startTimeMs : (ms.start_time != null ? ms.start_time : 0);
             var explicitVal = ms.explicit != null ? ms.explicit : ms.is_explicit;
             var xma = {
@@ -364,7 +374,13 @@ module.exports = function (defaultFuncs, api, ctx) {
                 payload0.send_type = 2;
                 payload0.sticker_id = String(ms.songId || ms.song_id || '');
             }
-            if (!ms.noLogging) {
+            if (!ms.legacy) {
+                payload0.navigation_chain = 'MusicPickerBottomSheetFragment';
+                payload0.dataclass_params = JSON.stringify({
+                    logging_metadata: { feature_tags: ['IS_NOT_DIALTONE'] }
+                });
+                delete payload0.logging_metadata;
+            } else if (!ms.noLogging) {
                 payload0.logging_metadata = {
                     feature_tags: ['IS_NOT_DIALTONE'],
                     last_answered_call_ms: '0',

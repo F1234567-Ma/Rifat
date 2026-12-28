@@ -298,14 +298,23 @@ module.exports = function (defaultFuncs, api, ctx) {
       }
     }
 
-    // Messenger music sticker (same XMA payload as socket/sendMessage.js
-    // and @eryxenxdev/fca-v2). This sender is normally shadowed by the
-    // socket override, but if that override ever fails to load, the
-    // sticker must not silently drop here either.
+    // Messenger music sticker (same native shape as
+    // socket/sendMessage.js and @eryxenxdev/fca-v2, live-verified
+    // 2026-12-25/26): send_type 2, text null, MusicPicker
+    // navigation_chain, dataclass_params IS_NOT_DIALTONE. Send_type 1
+    // + caption text rendered as plain text, no card (live
+    // 2026-12-28). This sender is normally shadowed by the socket
+    // override, but if that override ever fails to load, the sticker
+    // must not silently drop here either.
     if (m.musicSticker && typeof m.musicSticker === "object") {
       const ms = m.musicSticker;
       payload0.source = 65537;
       payload0.initiating_source = 1;
+      if (!ms.legacy) {
+        payload0.send_type = 2;
+        payload0.text = null;
+        payload0.text_has_links = 0;
+      }
       payload0.metadata_dataclass = JSON.stringify({
         xma_music_sticker_message_metadata: {
           song_id: String(ms.songId || ms.song_id || ""),
@@ -315,11 +324,19 @@ module.exports = function (defaultFuncs, api, ctx) {
           is_explicit: Boolean(ms.explicit != null ? ms.explicit : ms.is_explicit)
         }
       });
-      payload0.logging_metadata = {
-        feature_tags: ["IS_NOT_DIALTONE"],
-        last_answered_call_ms: "0",
-        last_thread_activity_ms: String(Date.now())
-      };
+      if (!ms.legacy) {
+        payload0.navigation_chain = "MusicPickerBottomSheetFragment";
+        payload0.dataclass_params = JSON.stringify({
+          logging_metadata: { feature_tags: ["IS_NOT_DIALTONE"] }
+        });
+        delete payload0.logging_metadata;
+      } else {
+        payload0.logging_metadata = {
+          feature_tags: ["IS_NOT_DIALTONE"],
+          last_answered_call_ms: "0",
+          last_thread_activity_ms: String(Date.now())
+        };
+      }
     }
     if (m.metadataDataclass && typeof m.metadataDataclass === "object" && !m.musicSticker) {
       payload0.metadata_dataclass = JSON.stringify(Object.assign(
