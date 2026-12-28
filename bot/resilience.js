@@ -175,7 +175,8 @@ function checkListener() {
             Promise.resolve(api.stopListening()).catch(() => { });
             const timer = setTimeout(() => {
                 try {
-                    global.GoatBot.Listening = api.listenMqtt(global.GoatBot.callBackListen);
+                    const listen = typeof api.listenE2EE === "function" ? api.listenE2EE : api.listenMqtt;
+                    global.GoatBot.Listening = listen(global.GoatBot.callBackListen);
                 }
                 catch { /* login.js reports listen failures */ }
             }, 2000);

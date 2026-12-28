@@ -43,42 +43,52 @@ module.exports = function (defaultFuncs, api, ctx) {
             emitter.emit("message", event);
         };
 
-// Start regular MQTT listener
-        var mqttEmitter = (api._listenMqttRaw || api.listenMqtt)(globalCallback);
+// Start regular MQTT listener. `api.listenMqtt` is replaced with this same
+        // function once E2EE is connected, so always reach for the raw one.
+        var rawListen = api._listenMqttRaw
+            || (api.listenMqtt !== api.listenE2EE ? api.listenMqtt : null);
+        if (typeof rawListen !== "function") {
+            var noListen = new Error("listenE2EE: no MQTT listener available on this api instance");
+            if (isCallbackMode) return globalCallback(noListen, null), emitter;
+            throw noListen;
+        }
+        var mqttEmitter = rawListen(globalCallback);
         api._mqttEmitter = mqttEmitter;
 
-// Hook E2EE incoming messages (NEXCA native Noise WebSocket)
+        // Hook E2EE incoming messages (NEXCA native Noise WebSocket).
+        // The hook is registered even when the Noise socket is not connected yet:
+        // the bot starts listening before connectE2EE() finishes, and registering
+        // only after a successful connect meant inbox messages were never seen.
         var e2ee = api.e2ee || ctx.e2ee;
-        if (!e2ee || !e2ee.isConnected()) {
-            logger.warn(
-                "listenE2EE",
-                "E2EE not connected. E2EE messages will not be received. " +
-                "Call api.connectE2EE() before listenE2EE() to enable encrypted message reception."
-            );
-        } else {
-            e2ee.onMessage(function (err, event) {
-                if (err) return globalCallback(err, null);
-                if (!event) return;
-
-                // Filter self-messages unless selfListen is enabled
-                if (!ctx.globalOptions.selfListen && event.senderID === ctx.userID) return;
-
-                event.isE2EE = true;
-
-                if (ctx._middleware && ctx._middleware.count > 0) {
-                    ctx._middleware.process(event, function (middlewareErr, processedEvent) {
-                        if (middlewareErr) return globalCallback(middlewareErr, null);
-                        if (processedEvent === null) return;
-                        globalCallback(null, processedEvent);
-                    });
-                    return;
-                }
-
-                globalCallback(null, event);
-            });
-
-            logger.success("listenE2EE", "Combined MQTT + E2EE (Signal/Noise) listener active.");
+        if (!e2ee || typeof e2ee.onMessage !== "function") {
+            logger.warn("listenE2EE", "E2EE bridge unavailable — only MQTT messages will be received.");
+            return emitter;
         }
+        e2ee.onMessage(function (err, event) {
+            if (err) return globalCallback(err, null);
+            if (!event) return;
+
+            // Filter self-messages unless selfListen is enabled
+            if (!ctx.globalOptions.selfListen && event.senderID === ctx.userID) return;
+
+            event.isE2EE = true;
+
+            if (ctx._middleware && ctx._middleware.count > 0) {
+                ctx._middleware.process(event, function (middlewareErr, processedEvent) {
+                    if (middlewareErr) return globalCallback(middlewareErr, null);
+                    if (processedEvent === null) return;
+                    globalCallback(null, processedEvent);
+                });
+                return;
+            }
+
+            globalCallback(null, event);
+        });
+
+        if (typeof e2ee.isConnected === "function" && e2ee.isConnected())
+            logger.success("listenE2EE", "Combined MQTT + E2EE (Signal/Noise) listener active.");
+        else
+            logger.warn("listenE2EE", "MQTT listener active; E2EE hook armed and will deliver inbox messages once connectE2EE() succeeds.");
 
         return emitter;
     };

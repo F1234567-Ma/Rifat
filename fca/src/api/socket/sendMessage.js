@@ -387,9 +387,28 @@ module.exports = function (defaultFuncs, api, ctx) {
                 else resolve(wrapped);
             } catch (e2eeErr) {
                 globalAntiSuspension.checkAccountHealth(e2eeErr);
-                logger.error("sendMessage", "E2EE DM send failed: " + (e2eeErr.message || e2eeErr));
-                if (callback) callback(e2eeErr);
-                else reject(e2eeErr);
+                logger.error("sendMessage", "E2EE send failed, retrying over MQTT/OldMessage: " + (e2eeErr.message || e2eeErr));
+                // A dead Noise socket used to swallow every reply, which looked
+                // exactly like "commands do not work in inbox". Try the other
+                // transports before giving up so the answer still gets out.
+                try {
+                    var mqttFallback = await sendViaMqtt(msg, threadID, replyToMessage);
+                    if (callback) callback(null, mqttFallback);
+                    else resolve(mqttFallback);
+                } catch (mqttErr) {
+                    logger.warn("sendMessage", "MQTT fallback failed: " + (mqttErr.message || mqttErr));
+                    try {
+                        var omFallback = await new Promise((res3, rej3) => {
+                            api.OldMessage(msg, threadID, (err3, data3) => err3 ? rej3(err3) : res3(data3), replyToMessage, true);
+                        });
+                        if (callback) callback(null, omFallback);
+                        else resolve(omFallback);
+                    } catch (omErr) {
+                        logger.error("sendMessage", "OldMessage fallback failed: " + (omErr.error || omErr.message || omErr));
+                        if (callback) callback(e2eeErr);
+                        else reject(e2eeErr);
+                    }
+                }
             }
             return promise;
         }
