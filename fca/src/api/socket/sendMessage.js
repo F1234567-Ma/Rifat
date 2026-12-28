@@ -156,7 +156,15 @@ function publishLsRequestWithAck(mqttClient, content, requestId, timeout) {
                 if (String(data.request_id) === String(requestId)) {
                     clearTimeout(timer);
                     mqttClient.removeListener('message', onMessage);
-                    var extracted = extractIdsFromPayload(data.payload ? JSON.parse(data.payload) : {});
+                    var payload = data.payload ? JSON.parse(data.payload) : {};
+                    var extracted = extractIdsFromPayload(payload);
+                    // An ack without a message id means Facebook rejected the
+                    // task; reporting that as success showed a green tick and
+                    // no message in chat.
+                    if (!extracted.messageID && payload && payload.error) {
+                        reject(new Error('sendMessage rejected: ' + JSON.stringify(payload.error).slice(0, 300)));
+                        return;
+                    }
                     resolve({ threadID: extracted.threadID, messageID: extracted.messageID });
                 }
             } catch (_) { }
@@ -463,6 +471,14 @@ module.exports = function (defaultFuncs, api, ctx) {
             if (callback) callback(null, result);
             else resolve(result);
         } catch (mqttErr) {
+            // /messaging/send/ has no field for an XMA dataclass: falling back
+            // would post an empty bubble and hide the real failure.
+            if (msg.musicSticker || msg.metadataDataclass) {
+                globalAntiSuspension.checkAccountHealth(mqttErr);
+                if (callback) callback(mqttErr);
+                else reject(mqttErr);
+                return promise;
+            }
             logger.warn("sendMessage", "MQTT failed, falling back to OldMessage: " + (mqttErr.message || mqttErr));
             try {
                 var fbResult = await new Promise((res2, rej2) => {

@@ -144,7 +144,7 @@ module.exports = {
 	config: {
 		name: "music",
 		aliases: ["ms", "msticker", "musics"],
-		version: "4.0.0",
+		version: "4.2.0",
 		author: "RS Rifat",
 		countDown: 5,
 		role: 0,
@@ -160,12 +160,13 @@ module.exports = {
 		en: {
 			guide: "🎵 Music\n\n{pn} <song name> → audio\n{pn} -s <song name> → music sticker\n{pn} dbg <song name> → test report\n\nExample:\n {pn} akash",
 			ack: "🔎 \"%1\" khujchi...",
+			ids: "🔎 \"%1\" — %2 result\n%3",
 			stickerSent: "✅ Music sticker pathano hoyeche: %1",
 			notFound: "❌ | \"%1\" er jonno kono gaan paoa jayni (catalogue + YouTube dutoi try korechi).",
 			noCard: "❌ | Music sticker pathano jacche na — ei FCA build e music card (XMA) support nei. Chat e audio pathano hobe na; card support add holei -s kaj korbe.",
 			noCardTrack: "❌ | Music sticker er jonno ei gaan ti Messenger catalogue e paini, tai card banano jacche na.",
 			failed: "❌ | %1",
-			dbg: "🔎 \"%1\"\ncatalogue: %2\nyoutube: %3\nresult: %4\nsize: %5\nupload: %6"
+			dbg: "🔎 \"%1\"\ncatalogue: %2\nyoutube: %3\nresult: %4\nsize: %5\nupload: %6\nnotes: %7"
 		}
 	},
 
@@ -198,13 +199,39 @@ module.exports = {
 			}
 
 			const query = parts.join(" ").trim();
+			// ---- self checks: what the running build is, and what the sticker needs ----
+			const arg0 = String((args && args[0]) || "").toLowerCase();
+			if (["ver", "version", "about"].includes(arg0)) {
+				let mtime = "?";
+				try { mtime = require("fs").statSync(__filename).mtime.toISOString(); } catch (_) { }
+				react("🔎");
+				return await reply([
+					"music v" + module.exports.config.version + " @ " + mtime,
+					"api.searchMusic: " + typeof api.searchMusic,
+					"api.sendMusicSticker: " + typeof api.sendMusicSticker,
+					"api.musicCardSupported: " + String(api.musicCardSupported),
+					"api.sendMessage: " + typeof api.sendMessage
+				].join("\n"));
+			}
+			if (["id", "ids", "songid"].includes(arg0)) {
+				const idsQuery = args.slice(1).join(" ").trim();
+				if (!idsQuery) return await reply(getLang("guide"));
+				let tracks = [];
+				try { tracks = await withTimeout(api.searchMusic(idsQuery, { limit: 20, product: "FB_NOTES" }), 20000, "FB_NOTES search"); }
+				catch (err) { logErr("ids", err); react("❌"); return await reply(getLang("failed", "FB_NOTES: " + ((err && (err.message || err.code)) || "error"))); }
+				const list = (tracks || []).slice(0, 5).map((t, i) => (i + 1) + ". " + labelOf(t.title, t.artist, "-") + " | song_id: " + (t.raw_song_id ? String(t.raw_song_id) : "—"));
+				react("🔎");
+				return await reply(getLang("ids", idsQuery, (tracks || []).length, list.join("\n") || "-"));
+			}
+
 			if (!query) return await reply(getLang("guide"));
 
 			react("⏳");
 			// Chat ack before any network call: a hung step must never look
 			// like "the bot sent a reaction and died".
-			try { await api.sendMessage(getLang("ack", query), threadID); }
-			catch (err) { logErr("ack", err); await reply(getLang("ack", query)); }
+			const ackText = getLang("ack", query) + " · v" + module.exports.config.version;
+			try { await api.sendMessage(ackText, threadID); }
+			catch (err) { logErr("ack", err); await reply(ackText); }
 
 			// ---- sticker: card or nothing, never a plain audio substitute ----
 			if (mode === "sticker") {
@@ -252,6 +279,13 @@ module.exports = {
 					} catch (err) { youtube = "❌ " + ((err && (err.message || err.code)) || "error"); }
 				}
 				let upload = "-";
+				let notes = "-";
+				try {
+					const note = await withTimeout(api.searchMusic(query, { limit: 20, product: "FB_NOTES" }), 20000, "FB_NOTES");
+					const withId = (note || []).filter(t => t && t.raw_song_id);
+					notes = (note || []).length + " rows, " + withId.length + " with song_id" +
+						(withId[0] ? " (" + withId[0].raw_song_id + ")" : "");
+				} catch (err) { notes = "❌ " + ((err && (err.message || err.code)) || "error"); }
 				if (audio) {
 					try {
 						const ids = await withTimeout(api.uploadAttachment({
@@ -265,7 +299,7 @@ module.exports = {
 				}
 				react("🔎");
 				return await reply(getLang("dbg", query, catalogue, youtube, audio ? audio.engine : "none",
-					audio ? (audio.buffer.length / 1048576).toFixed(2) + " MB" : "-", upload));
+					audio ? (audio.buffer.length / 1048576).toFixed(2) + " MB" : "-", upload, notes));
 			}
 
 			// ---- audio: catalogue first, YouTube as the fallback ----
@@ -301,3 +335,6 @@ module.exports = {
 		}
 	}
 };
+
+// Deployment proof in the bot log: which music build is actually running.
+try { console.log("[music] command v" + module.exports.config.version + " loaded (sticker card = XMA)"); } catch (_) { }
