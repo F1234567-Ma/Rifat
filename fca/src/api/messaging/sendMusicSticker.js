@@ -238,11 +238,13 @@ module.exports = function (defaultFuncs, api, ctx) {
         // ack means nothing was posted, so walking payload variants
         // is safe — first variant that acks a messageID wins:
         //   xma          captured form, empty body (friend FCA)
-        //   xma-caption  same + caption text (native card caption)
-        //   xma-merged   caption + accessibility dataclass + numeric
-        //   xma-alt-id   caption + catalogue id instead of raw song_id
+        //   xma-merged   empty body + accessibility dataclass + numeric
+        //   xma-alt-id   empty body + catalogue id instead of raw song_id
         //   url-card     send_type 6 playable card, audio URL in `url`
         //   share-card   OldMessage message_share_attachment/fromURI
+        // NO caption-body XMA variant: live 2026-12-28 it acked and
+        // rendered as plain text "Akash — Tanveer Evan, Piran Khan",
+        // stopping the walk before the card variants.
         const caption = title + (artist ? " — " + artist : "");
         const stickerBase = {
           songId, title, artist,
@@ -251,14 +253,13 @@ module.exports = function (defaultFuncs, api, ctx) {
         };
         const variants = [
           { name: "xma", msg: { body: "", musicSticker: stickerBase } },
-          { name: "xma-caption", msg: { body: caption, musicSticker: stickerBase } },
-          { name: "xma-merged", msg: { body: caption, musicSticker: Object.assign({}, stickerBase, { mergeAccessibility: true, numeric: true }) } }
+          { name: "xma-merged", msg: { body: "", musicSticker: Object.assign({}, stickerBase, { mergeAccessibility: true, numeric: true }) } }
         ];
         if (t.id && String(t.id) !== String(songId)) {
-          variants.push({ name: "xma-alt-id", msg: { body: caption, musicSticker: Object.assign({}, stickerBase, { songId: String(t.id) }) } });
+          variants.push({ name: "xma-alt-id", msg: { body: "", musicSticker: Object.assign({}, stickerBase, { songId: String(t.id) }) } });
         }
         if (t.audioUrl) {
-          variants.push({ name: "url-card", msg: { body: caption, musicCardUrl: t.audioUrl } });
+          variants.push({ name: "url-card", msg: { body: "", musicCardUrl: t.audioUrl } });
         }
 
         let stickerErr = null;
