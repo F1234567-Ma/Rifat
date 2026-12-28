@@ -12,7 +12,10 @@ var ALLOWED = {
     attachment: true, url: true, sticker: true, emoji: true,
     emojiSize: true, body: true, mentions: true, location: true,
     replyToMessage: true, forwardAttachmentIds: true,
-    textEffect: true, power_up_style: true
+    textEffect: true, power_up_style: true,
+    // accepted for compatibility with callers that tune the upload path;
+    // this sender always uploads first and never falls back to caption-only text
+    instant: true, attachmentRequired: true
 };
 
 var EMOJI_SIZES = { small: 1, medium: 2, large: 3 };

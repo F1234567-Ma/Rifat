@@ -19,6 +19,18 @@ const TOKEN_CACHE_TTL = 5 * 60 * 1000;
 
 const DEFAULT_UA = getDefaultUserAgent();
 
+// Mercury classifies an upload by the part's filename/content-type, so a stream
+// handed over as "file-1699..." used to land as a generic file instead of audio.
+const MIME_BY_EXT = {
+  ".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".opus": "audio/ogg",
+  ".mp4": "video/mp4", ".mov": "video/quicktime",
+  ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+  ".gif": "image/gif", ".webp": "image/webp", ".pdf": "application/pdf"
+};
+function contentTypeFromName(name) {
+  return MIME_BY_EXT[path.extname(String(name || "")).toLowerCase()] || "application/octet-stream";
+}
+
 function cleanJSON(x) {
   if (typeof x !== "string") return x;
   const s = x.replace(/^for\s*\(;;\);\s*/i, "");
@@ -181,7 +193,11 @@ async function normalizeOne(input, ua) {
     throw new Error(`Unsupported string input: ${input}`);
   }
   if (isReadableStream(input)) {
-    return { stream: input, filename: `file-${Date.now()}` };
+    const name =
+      (typeof input.filename === "string" && input.filename) ||
+      (typeof input.path === "string" && input.path ? path.basename(input.path) : null) ||
+      `file-${Date.now()}`;
+    return { stream: input, filename: name, contentType: input.contentType || contentTypeFromName(name) };
   }
   if (typeof input === "object") {
     if (input.buffer && Buffer.isBuffer(input.buffer)) {

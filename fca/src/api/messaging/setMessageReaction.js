@@ -3,6 +3,31 @@
 const logger = require("../../../func/logger");
 const { generateOfflineThreadingID, getCurrentTimestamp } = require("../../utils/format");
 
+// Messenger "Facebook reactions" row (the animated set Messenger shows above the
+// plain emoji). All of them travel with reaction_style 2; "care" is the odd one:
+// it is sent as the same heart as "love" but with reaction_style 3, which is what
+// makes Messenger draw the hand-with-heart animation instead of the plain heart.
+// Plain emoji keep reaction_style null, and forceCustomReaction sends 1.
+const FACEBOOK_REACTIONS = {
+  like: { value: "👍", style: 2 },
+  love: { value: "❤", style: 2 },
+  care: { value: "❤", style: 3 },
+  haha: { value: "😆", style: 2 },
+  wow: { value: "😮", style: 2 },
+  sad: { value: "😢", style: 2 },
+  angry: { value: "😡", style: 2 }
+};
+
+function normalizeReaction(reaction) {
+  if (typeof reaction !== "string") return { value: reaction, style: null };
+  const key = reaction.trim().toLowerCase().replace(/^:|:$/g, "");
+  if (Object.prototype.hasOwnProperty.call(FACEBOOK_REACTIONS, key)) {
+    const fb = FACEBOOK_REACTIONS[key];
+    return { value: fb.value, style: fb.style, name: key };
+  }
+  return { value: reaction, style: null };
+}
+
 module.exports = function (defaultFuncs, api, ctx) {
   return function setMessageReaction(reaction, messageID, threadID, callback, forceCustomReaction) {
     // ✅ R S Rifat Fix: threadID is now optional (backward compatible)
@@ -18,7 +43,18 @@ module.exports = function (defaultFuncs, api, ctx) {
       forceCustomReaction = callback;
       callback = undefined;
     }
+    if (threadID && typeof threadID === "object") {
+      forceCustomReaction = threadID.forceCustomReaction === true || forceCustomReaction;
+      threadID = threadID.threadID || null;
+    }
+    if (callback && typeof callback === "object") {
+      forceCustomReaction = callback.forceCustomReaction === true || forceCustomReaction;
+      callback = undefined;
+    }
     const cb = typeof callback === "function" ? callback : undefined;
+    const named = normalizeReaction(reaction);
+    const reactionValue = named.value;
+    const reactionStyle = forceCustomReaction ? 1 : named.style;
 
     // threadID না থাকলে e2ee bridge এর ম্যাপ থেকে বের করার চেষ্টা, তারপর ctx fallback
     const resolvedThreadID = threadID ||
@@ -32,7 +68,9 @@ module.exports = function (defaultFuncs, api, ctx) {
     const isE2EEThread = isE2EEDM || isE2EEGroup;
 
     if (isE2EEThread) {
-      return api.e2ee.sendReaction(String(finalThreadID), messageID, reaction)
+      // The Noise bridge only carries an emoji, so "care" arrives as a plain
+      // heart inside encrypted threads — Facebook picks the style server-side.
+      return api.e2ee.sendReaction(String(finalThreadID), messageID, reactionValue)
         .then((result) => { if (cb) cb(null, result); return result; })
         .catch((err) => { if (cb) cb(err); throw err; });
     }
@@ -56,9 +94,9 @@ module.exports = function (defaultFuncs, api, ctx) {
         thread_key: finalThreadID,
         timestamp_ms: getCurrentTimestamp(),
         message_id: messageID,
-        reaction: reaction,
+        reaction: reactionValue,
         actor_id: ctx.userID,
-        reaction_style: forceCustomReaction ? 1 : null,
+        reaction_style: reactionStyle,
         sync_group: 1,
         send_attribution: 65537,
         dataclass_params: null,
