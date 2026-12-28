@@ -197,7 +197,8 @@ module.exports = function (defaultFuncs, api, ctx) {
 
     const m = coerceMsg(msg);
     const baseBody = m.body != null ? String(m.body) : "";
-    const reqID = Math.floor(100 + Math.random() * 900);
+    ctx.wsReqNumber = (ctx.wsReqNumber || 0) + 1;
+    const reqID = ctx.wsReqNumber;
     const epoch = (BigInt(Date.now()) << 22n).toString();
 
     const payload0 = {
@@ -336,6 +337,9 @@ module.exports = function (defaultFuncs, api, ctx) {
       delete payload0.logging_metadata;
     }
 
+    if (m.musicSticker) {
+      console.log("[fca-music] payload0 (messaging) " + JSON.stringify(payload0));
+    }
     const content = {
       app_id: "2220391788200892",
       payload: {
@@ -344,7 +348,7 @@ module.exports = function (defaultFuncs, api, ctx) {
             label: "46",
             payload: payload0,
             queue_name: String(threadID),
-            task_id: 400,
+            task_id: (ctx.wsTaskNumber = (ctx.wsTaskNumber || 0) + 1),
             failure_count: null
           },
           {
@@ -355,7 +359,7 @@ module.exports = function (defaultFuncs, api, ctx) {
               sync_group: 1
             },
             queue_name: String(threadID),
-            task_id: 401,
+            task_id: (ctx.wsTaskNumber = (ctx.wsTaskNumber || 0) + 1),
             failure_count: null
           }
         ],

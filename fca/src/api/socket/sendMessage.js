@@ -397,6 +397,9 @@ module.exports = function (defaultFuncs, api, ctx) {
             ));
         }
 
+        if (msg.musicSticker) {
+            console.log('[fca-music] payload0 ' + JSON.stringify(payload0));
+        }
         var tasks = [
             {
                 label: '46',
