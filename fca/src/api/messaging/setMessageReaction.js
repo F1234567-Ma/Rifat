@@ -4,10 +4,11 @@ const logger = require("../../../func/logger");
 const { generateOfflineThreadingID, getCurrentTimestamp } = require("../../utils/format");
 
 // Messenger "Facebook reactions" row (the animated set Messenger shows above the
-// plain emoji). All of them travel with reaction_style 2; "care" is the odd one:
-// it is sent as the same heart as "love" but with reaction_style 3, which is what
-// makes Messenger draw the hand-with-heart animation instead of the plain heart.
-// Plain emoji keep reaction_style null, and forceCustomReaction sends 1.
+// plain emoji). Captured from the app: they travel with reaction_style 2, and
+// "care" is the same heart as "love" with reaction_style 3. The styles are an
+// optimisation only: Messenger paints them optimistically and the server can roll
+// an unsupported one back a moment later, so every named reaction is re-applied
+// with the plain style afterwards (see CONFIRM_DELAY_MS below).
 const FACEBOOK_REACTIONS = {
   like: { value: "👍", style: 2 },
   love: { value: "❤", style: 2 },
@@ -17,6 +18,11 @@ const FACEBOOK_REACTIONS = {
   sad: { value: "😢", style: 2 },
   angry: { value: "😡", style: 2 }
 };
+
+// How long to wait before re-sending a styled reaction as a plain one.
+const CONFIRM_DELAY_MS = Number(process.env.FCA_REACTION_CONFIRM_DELAY) || 1200;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function normalizeReaction(reaction) {
   if (typeof reaction !== "string") return { value: reaction, style: null };
@@ -29,6 +35,81 @@ function normalizeReaction(reaction) {
 }
 
 module.exports = function (defaultFuncs, api, ctx) {
+  function publish(finalThreadID, messageID, reactionValue, reactionStyle) {
+    return new Promise((resolve, reject) => {
+      if (!ctx.mqttClient) {
+        return reject(new Error("MQTT client not connected"));
+      }
+      if (reactionValue === undefined || reactionValue === null || !messageID) {
+        return reject(new Error("Missing required parameters (reaction, messageID)"));
+      }
+      if (typeof ctx.wsReqNumber !== "number") ctx.wsReqNumber = 0;
+      if (typeof ctx.wsTaskNumber !== "number") ctx.wsTaskNumber = 0;
+      const reqID = ++ctx.wsReqNumber;
+      const taskID = ++ctx.wsTaskNumber;
+      const taskPayload = {
+        thread_key: finalThreadID,
+        timestamp_ms: getCurrentTimestamp(),
+        message_id: messageID,
+        reaction: reactionValue,
+        actor_id: ctx.userID,
+        reaction_style: reactionStyle,
+        sync_group: 1,
+        send_attribution: 65537,
+        dataclass_params: null,
+        attachment_fbid: null
+      };
+      const task = {
+        failure_count: null,
+        label: "29",
+        payload: JSON.stringify(taskPayload),
+        queue_name: "reaction:" + messageID,
+        task_id: taskID
+      };
+      const mqttForm = {
+        app_id: "2220391788200892",
+        payload: JSON.stringify({
+          epoch_id: parseInt(generateOfflineThreadingID()),
+          tasks: [task],
+          version_id: "24585299697835063"
+        }),
+        request_id: reqID,
+        type: 3
+      };
+
+      let settled = false;
+      const finish = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        ctx.mqttClient.removeListener("message", handleResponse);
+        err ? reject(err) : resolve({ success: true });
+      };
+      const handleResponse = (topic, message) => {
+        if (topic !== "/ls_resp") return;
+        let json;
+        try {
+          json = JSON.parse(message.toString());
+        } catch {
+          return;
+        }
+        if (String(json.request_id) !== String(reqID)) return;
+        finish(null);
+      };
+      // A missing ack must not leave the caller hanging forever.
+      const timer = setTimeout(() => finish(new Error("setMessageReaction timed out")), 15000);
+      if (timer.unref) timer.unref();
+
+      ctx.mqttClient.on("message", handleResponse);
+      ctx.mqttClient.publish("/ls_req", JSON.stringify(mqttForm), { qos: 1, retain: false }, (err) => {
+        if (err) {
+          logger("setMessageReaction" + err, "error");
+          finish(err);
+        }
+      });
+    });
+  }
+
   return function setMessageReaction(reaction, messageID, threadID, callback, forceCustomReaction) {
     // ✅ R S Rifat Fix: threadID is now optional (backward compatible)
     if (typeof threadID === "function") {
@@ -61,7 +142,7 @@ module.exports = function (defaultFuncs, api, ctx) {
       (api.e2ee && typeof api.e2ee.getThreadIdForMessage === "function" ? api.e2ee.getThreadIdForMessage(messageID) : null);
     const finalThreadID = resolvedThreadID || ctx.lastThreadID || "0";
 
-    const isE2EEDM = ctx.threadTypes && ctx.threadTypes[String(finalThreadID)] === 'dm' &&
+    const isE2EEDM = ctx.threadTypes && ctx.threadTypes[String(finalThreadID)] === "dm" &&
       api.e2ee && typeof api.e2ee.isConnected === "function" && api.e2ee.isConnected();
     const isE2EEGroup = typeof api.e2ee?.isKnownE2EEGroup === "function" && api.e2ee.isKnownE2EEGroup(String(finalThreadID)) &&
       api.e2ee && typeof api.e2ee.isConnected === "function" && api.e2ee.isConnected();
@@ -70,78 +151,31 @@ module.exports = function (defaultFuncs, api, ctx) {
     if (isE2EEThread) {
       // The Noise bridge only carries an emoji, so "care" arrives as a plain
       // heart inside encrypted threads — Facebook picks the style server-side.
-      return api.e2ee.sendReaction(String(finalThreadID), messageID, reactionValue)
-        .then((result) => { if (cb) cb(null, result); return result; })
-        .catch((err) => { if (cb) cb(err); throw err; });
+      const e2eeResult = api.e2ee.sendReaction(String(finalThreadID), messageID, reactionValue);
+      if (cb) e2eeResult.then(r => cb(null, r), e => cb(e));
+      return e2eeResult;
     }
 
-    return new Promise((resolve, reject) => {
-      if (!ctx.mqttClient) {
-        const err = new Error("MQTT client not connected");
-        if (cb) cb(err);
-        return reject(err);
-      }
-      if (reaction === undefined || reaction === null || !messageID) {
-        const err = new Error("Missing required parameters (reaction, messageID)");
-        if (cb) cb(err);
-        return reject(err);
-      }
-      if (typeof ctx.wsReqNumber !== "number") ctx.wsReqNumber = 0;
-      if (typeof ctx.wsTaskNumber !== "number") ctx.wsTaskNumber = 0;
-      const reqID = ++ctx.wsReqNumber;
-      const taskID = ++ctx.wsTaskNumber;
-      const taskPayload = {
-        thread_key: finalThreadID,
-        timestamp_ms: getCurrentTimestamp(),
-        message_id: messageID,
-        reaction: reactionValue,
-        actor_id: ctx.userID,
-        reaction_style: reactionStyle,
-        sync_group: 1,
-        send_attribution: 65537,
-        dataclass_params: null,
-        attachment_fbid: null
-      };
-      const task = {
-        failure_count: null,
-        label: "29",
-        payload: JSON.stringify(taskPayload),
-        queue_name: "reaction:" + messageID,
-        task_id: taskID,
-      };
-      const mqttForm = {
-        app_id: "2220391788200892",
-        payload: JSON.stringify({
-          epoch_id: parseInt(generateOfflineThreadingID()),
-          tasks: [task],
-          version_id: "24585299697835063"
-        }),
-        request_id: reqID,
-        type: 3
-      };
-      const handleResponse = (topic, message) => {
-        if (topic !== "/ls_resp") return;
-        let json;
+    const animated = named.style != null && forceCustomReaction !== true && reactionValue !== "";
+
+    const result = (async () => {
+      const first = await publish(finalThreadID, messageID, reactionValue, reactionStyle);
+      if (animated) {
+        // Messenger shows the styled reaction immediately and the server can drop
+        // it again ~1s later when the style is not supported for that emoji, which
+        // looked like "love/haha flip back to the old reaction". Re-applying the
+        // same emoji with the plain style keeps the reaction the user asked for.
+        await sleep(CONFIRM_DELAY_MS);
         try {
-          json = JSON.parse(message.toString());
-          json.payload = JSON.parse(json.payload);
-        } catch {
-          return;
+          await publish(finalThreadID, messageID, reactionValue, null);
+        } catch (e) {
+          logger("setMessageReaction confirm" + (e && e.message ? e.message : e), "warn");
         }
-        if (json.request_id !== reqID) return;
-        ctx.mqttClient.removeListener("message", handleResponse);
-        if (cb) cb(null, { success: true });
-        return resolve({ success: true });
-      };
-      ctx.mqttClient.on("message", handleResponse);
-      ctx.mqttClient.publish("/ls_req", JSON.stringify(mqttForm), { qos: 1, retain: false }, (err) => {
-        if (err) {
-          ctx.mqttClient.removeListener("message", handleResponse);
-          logger("setMessageReaction" + err, "error");
-          if (cb) cb(err);
-          return reject(err);
-        }
-      });
-    });
+      }
+      return first;
+    })();
+
+    if (cb) result.then(r => cb(null, r), e => cb(e));
+    return result;
   };
 };
