@@ -26,37 +26,19 @@ function audioUrlOf(a) {
   return a.fast_start_progressive_download_url || a.web_30s_preview_download_url ||
     a.progressive_download_url || a.playable_url || null;
 }
-// Messenger nests the real sticker id under music_info/song on some
-// responses; the sticker card only needs that id, never an audio URL.
-function findSongId(node, depth) {
-  depth = depth || 0;
-  if (!node || typeof node !== "object" || depth > 6) return null;
-  for (const k of ["song_id", "music_song_id"]) {
-    if (node[k] != null && /^\d+$/.test(String(node[k]))) return String(node[k]);
-  }
-  for (const k of ["music_info", "song", "music_asset", "audio_asset", "asset"]) {
-    const hit = node[k] && typeof node[k] === "object" ? findSongId(node[k], depth + 1) : null;
-    if (hit) return hit;
-  }
-  return null;
-}
-
 function toTrack(a) {
   if (!a || typeof a !== "object") return null;
   const audioUrl = audioUrlOf(a);
-  const songId = a.song_id != null ? String(a.song_id) : findSongId(a);
-  const id = a.id != null ? String(a.id) : songId;
-  // A row is usable when it can play (audio mode) or when it carries the
-  // sticker id (search suggestions often have no download URL).
-  if (!id || (!audioUrl && !songId)) return null;
+  const id = a.id != null ? String(a.id) : (a.song_id != null ? String(a.song_id) : null);
+  if (!audioUrl || !id) return null;
   return {
-    id, songId: songId || id,
-    audio_cluster_id: songId || (a.audio_cluster_id != null ? String(a.audio_cluster_id) : id),
+    id, songId: a.song_id != null ? String(a.song_id) : id,
+    audio_cluster_id: a.song_id != null ? String(a.song_id) : (a.audio_cluster_id != null ? String(a.audio_cluster_id) : id),
     title: textOf(a.title) || textOf(a.display_title) || textOf(a.canonical_title) || "Unknown title",
     artist: textOf(a.display_artist) || textOf(a.display_subtitle) || textOf(a.artist) || "Unknown artist",
     durationMs: Number(a.duration_in_ms || a.duration_ms) || 0,
     display_id: a.display_id != null ? String(a.display_id) : null,
-    raw_song_id: songId,
+    raw_song_id: a.song_id != null ? String(a.song_id) : null,
     startTimeMs: Number(a.highlight_start_time_in_ms || a.start_time_in_ms || a.preview_start_time_in_ms) || 0,
     explicit: Boolean(a.is_explicit || a.explicit),
     image: (a.cover_artwork && a.cover_artwork.uri) || (a.display_image && a.display_image.uri) || null,
