@@ -47,8 +47,9 @@ module.exports = function (defaultFuncs, api, ctx) {
         // function once E2EE is connected, so always reach for the raw one.
         var rawListen = api._listenMqttRaw
             || (api.listenMqtt !== api.listenE2EE ? api.listenMqtt : null);
-        if (typeof rawListen !== "function") {
-            var noListen = new Error("listenE2EE: no MQTT listener available on this api instance");
+        if (typeof rawListen !== "function" || rawListen === api.listenE2EE) {
+            // Never call ourselves: that would recurse until the stack blows.
+            var noListen = new Error("listenE2EE: no raw MQTT listener available on this api instance");
             if (isCallbackMode) return globalCallback(noListen, null), emitter;
             throw noListen;
         }
