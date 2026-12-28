@@ -13,7 +13,7 @@ var ALLOWED = {
     emojiSize: true, body: true, mentions: true, location: true,
     replyToMessage: true, forwardAttachmentIds: true,
     textEffect: true, power_up_style: true,
-    musicSticker: true, metadataDataclass: true,
+    musicSticker: true, metadataDataclass: true, musicCardUrl: true,
     // accepted for compatibility with callers that tune the upload path;
     // this sender always uploads first and never falls back to caption-only text
     instant: true, attachmentRequired: true
@@ -347,20 +347,36 @@ module.exports = function (defaultFuncs, api, ctx) {
             var ms = msg.musicSticker;
             payload0.source = 65537;
             payload0.initiating_source = 1;
-            payload0.metadata_dataclass = JSON.stringify({
-                xma_music_sticker_message_metadata: {
-                    song_id: String(ms.songId || ms.song_id || ''),
-                    start_time: String(ms.startTimeMs != null ? ms.startTimeMs : (ms.start_time != null ? ms.start_time : 0)),
-                    song_title: String(ms.title || ms.song_title || ''),
-                    song_subtitle: String(ms.subtitle || ms.artist || ms.song_subtitle || ''),
-                    is_explicit: Boolean(ms.explicit != null ? ms.explicit : ms.is_explicit)
-                }
-            });
+            var startMs = ms.startTimeMs != null ? ms.startTimeMs : (ms.start_time != null ? ms.start_time : 0);
+            var explicitVal = ms.explicit != null ? ms.explicit : ms.is_explicit;
+            var xma = {
+                song_id: String(ms.songId || ms.song_id || ''),
+                start_time: ms.numeric ? Number(startMs) || 0 : String(startMs),
+                song_title: String(ms.title || ms.song_title || ''),
+                song_subtitle: String(ms.subtitle || ms.artist || ms.song_subtitle || ''),
+                is_explicit: ms.numeric ? (explicitVal ? 1 : 0) : Boolean(explicitVal)
+            };
+            payload0.metadata_dataclass = JSON.stringify(ms.mergeAccessibility
+                ? { media_accessibility_metadata: { alt_text: null }, xma_music_sticker_message_metadata: xma }
+                : { xma_music_sticker_message_metadata: xma });
             payload0.logging_metadata = {
                 feature_tags: ['IS_NOT_DIALTONE'],
                 last_answered_call_ms: '0',
                 last_thread_activity_ms: String(Date.now())
             };
+        }
+
+        // Playable music card fallback (fca-nx captured form): Lightspeed
+        // label-46 task, send_type 6, audio URL in `url`, caption in
+        // `text`. Used when the server rejects the XMA sticker task
+        // with "Couldn't send" (seen live 2026-12-28).
+        if (msg.musicCardUrl) {
+            payload0.send_type = 6;
+            payload0.source = 2097153;
+            payload0.initiating_source = 0;
+            payload0.url = String(msg.musicCardUrl);
+            payload0.metadata_dataclass = JSON.stringify({ media_accessibility_metadata: { alt_text: null } });
+            delete payload0.logging_metadata;
         }
 
         // Generic metadata dataclass (ported from @eryxenxdev/fca-v2):
@@ -473,7 +489,7 @@ module.exports = function (defaultFuncs, api, ctx) {
         // message and the sticker silently vanished (audio worked
         // because attachments ARE forwarded). The XMA card only exists
         // on the Lightspeed MQTT task below, same as @eryxenxdev/fca-v2.
-        if (useE2EE && (msg.musicSticker || msg.metadataDataclass)) {
+        if (useE2EE && (msg.musicSticker || msg.metadataDataclass || msg.musicCardUrl)) {
             logger.warn("sendMessage", "music sticker/metadata dataclass: bypassing E2EE bridge, sending via MQTT");
             useE2EE = false;
         }
@@ -539,7 +555,7 @@ module.exports = function (defaultFuncs, api, ctx) {
         } catch (mqttErr) {
             // /messaging/send/ has no field for an XMA dataclass: falling back
             // would post an empty bubble and hide the real failure.
-            if (msg.musicSticker || msg.metadataDataclass) {
+            if (msg.musicSticker || msg.metadataDataclass || msg.musicCardUrl) {
                 globalAntiSuspension.checkAccountHealth(mqttErr);
                 if (callback) callback(mqttErr);
                 else reject(mqttErr);

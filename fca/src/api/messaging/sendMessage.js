@@ -327,6 +327,15 @@ module.exports = function (defaultFuncs, api, ctx) {
       ));
     }
 
+    if (m.musicCardUrl) {
+      payload0.send_type = 6;
+      payload0.source = 2097153;
+      payload0.initiating_source = 0;
+      payload0.url = String(m.musicCardUrl);
+      payload0.metadata_dataclass = JSON.stringify({ media_accessibility_metadata: { alt_text: null } });
+      delete payload0.logging_metadata;
+    }
+
     const content = {
       app_id: "2220391788200892",
       payload: {

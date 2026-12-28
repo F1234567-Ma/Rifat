@@ -232,37 +232,81 @@ module.exports = function (defaultFuncs, api, ctx) {
           unsupported.code = "MUSIC_CARD_UNSUPPORTED";
           throw unsupported;
         }
-        // An ack with no messageID means the card never landed (the
-        // E2EE bridge used to swallow it as empty text; a rejected
-        // XMA task acks the same way). Never report that as success:
-        // retry once, then surface the failure -> ❌ react + error.
+        // The XMA task is rejected with "Couldn't send" on some
+        // accounts/threads even though the identical payload works
+        // elsewhere (live 2026-12-28, audio mode fine). A rejection
+        // ack means nothing was posted, so walking payload variants
+        // is safe — first variant that acks a messageID wins:
+        //   xma          captured form, empty body (friend FCA)
+        //   xma-caption  same + caption text (native card caption)
+        //   xma-merged   caption + accessibility dataclass + numeric
+        //   xma-alt-id   caption + catalogue id instead of raw song_id
+        //   url-card     send_type 6 playable card, audio URL in `url`
+        //   share-card   OldMessage message_share_attachment/fromURI
+        const caption = title + (artist ? " — " + artist : "");
+        const stickerBase = {
+          songId, title, artist,
+          startTimeMs: t.startTimeMs != null ? t.startTimeMs : (t.start_time != null ? t.start_time : 0),
+          explicit: Boolean(t.explicit != null ? t.explicit : t.is_explicit)
+        };
+        const variants = [
+          { name: "xma", msg: { body: "", musicSticker: stickerBase } },
+          { name: "xma-caption", msg: { body: caption, musicSticker: stickerBase } },
+          { name: "xma-merged", msg: { body: caption, musicSticker: Object.assign({}, stickerBase, { mergeAccessibility: true, numeric: true }) } }
+        ];
+        if (t.id && String(t.id) !== String(songId)) {
+          variants.push({ name: "xma-alt-id", msg: { body: caption, musicSticker: Object.assign({}, stickerBase, { songId: String(t.id) }) } });
+        }
+        if (t.audioUrl) {
+          variants.push({ name: "url-card", msg: { body: caption, musicCardUrl: t.audioUrl } });
+        }
+
         let stickerErr = null;
-        for (let attempt = 1; attempt <= 2; attempt++) {
+        for (const variant of variants) {
           try {
-            stickerInfo = await api.sendMessage({
-              body: "",
-              musicSticker: {
-                songId, title, artist,
-                startTimeMs: t.startTimeMs != null ? t.startTimeMs : (t.start_time != null ? t.start_time : 0),
-                explicit: Boolean(t.explicit != null ? t.explicit : t.is_explicit)
-              }
-            }, threadID);
-            if (stickerInfo && stickerInfo.messageID) { stickerErr = null; break; }
-            stickerErr = new Error(
-              "music sticker send returned no messageID (song_id=" + songId +
-              ", title=\"" + title + "\") — card did not land");
+            stickerInfo = await api.sendMessage(variant.msg, threadID);
+            if (stickerInfo && stickerInfo.messageID) {
+              stickerErr = null;
+              console.log("[fca-music] sticker sent via " + variant.name +
+                " (song_id=" + songId + ", messageID=" + stickerInfo.messageID + ")");
+              break;
+            }
+            stickerErr = new Error(variant.name + ": no messageID in ack");
           } catch (e) {
             stickerErr = e;
           }
-          console.error("[fca-music] native sticker send attempt " + attempt + "/2 failed:",
+          console.error("[fca-music] sticker variant " + variant.name + " failed:",
             stickerErr && (stickerErr.message || stickerErr));
-          if (attempt < 2) await new Promise(r => setTimeout(r, 700));
+          await new Promise(r => setTimeout(r, 500));
         }
-        if (stickerErr) {
-          // No legacy caption fallback: that sent plain text
-          // (user rejected). Surface the failure -> ❌ react.
-          throw stickerErr;
+
+        if (stickerErr && t.audioUrl && typeof api.OldMessage === "function") {
+          try {
+            stickerInfo = await new Promise((res, rej) => {
+              api.OldMessage({ body: caption, url: t.audioUrl }, threadID,
+                (err, data) => err ? rej(err) : res(data), null, false);
+            });
+            if (stickerInfo && stickerInfo.messageID) {
+              stickerErr = null;
+              console.log("[fca-music] sticker sent via share-card (messageID=" + stickerInfo.messageID + ")");
+            } else {
+              stickerErr = new Error("share-card: no messageID in ack");
+            }
+          } catch (e) {
+            stickerErr = e;
+            console.error("[fca-music] sticker variant share-card failed:",
+              stickerErr && (stickerErr.message || stickerErr.error || stickerErr));
+          }
         }
+
+        if (stickerErr && wantMode === "sticker") {
+          const fail = new Error(
+            "music sticker rejected by server on every variant (song_id=" + songId +
+            ", title=\"" + title + "\"): " +
+            ((stickerErr && (stickerErr.message || stickerErr.error)) || stickerErr));
+          throw fail;
+        }
+        // both mode: sticker failure must not block the audio bubble.
         if (wantMode === "sticker") {
           const out = { messageID: stickerInfo && stickerInfo.messageID, stickerMessageID: stickerInfo && stickerInfo.messageID, threadID: String(threadID), songID: songId, title, artist, mode: "sticker" };
           if (callback) callback(null, out);
