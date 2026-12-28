@@ -77,7 +77,7 @@ for (const text of title) {
   const textColor = gradient("#FA8BFF", "#2BD2FF", "#2BFF88")(text);
   centerText(textColor, text.length);
 }
-let subTitle = "GoatBot V3@" + currentVersion + " - Powered by RIFAT";
+let subTitle = "RS. CHAT BOT V3@" + currentVersion + " - Powered by RIFAT";
 const subTitleArray = [];
 if (subTitle.length > maxWidth) {
   while (subTitle.length > maxWidth) {
@@ -777,7 +777,7 @@ async function startBot(_0x3cad9e) {
       log.master("SUCCESS", getText("login", "runBot"));
       log.master("LOAD TIME", '' + convertTime(Date.now() - global.GoatBot.startTime));
       logColor('#f5ab00', createLine("COPYRIGHT"));
-      console.log("[1m[33mCOPYRIGHT:[0m[1m[37m [0m[1m[36mProject GoatBot v2 created by rs-rifat (https://github.com/rs-rifat), please do not sell this source code or claim it as your own. Thank you![0m");
+      console.log("[1m[33mCOPYRIGHT:[0m[1m[37m [0m[1m[36mProject GoatBot v3 created by rs-rifat (https://github.com/rs-rifat), please do not sell this source code or claim it as your own. Thank you![0m");
       logColor("#f5ab00", character);
       global.GoatBot.config.adminBot = _0x5a9173;
       writeFileSync(global.client.dirConfig, JSON.stringify(global.GoatBot.config, null, 0x2));
