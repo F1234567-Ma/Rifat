@@ -319,6 +319,17 @@ module.exports = function (defaultFuncs, api, ctx) {
             };
         }
 
+        // Generic metadata dataclass (ported from @eryxenxdev/fca-v2):
+        // ALLOWED already accepted msg.metadataDataclass, but the payload
+        // builder dropped it, so only the music-sticker dataclass above
+        // ever reached the server.
+        if (msg.metadataDataclass && typeof msg.metadataDataclass === 'object' && !msg.musicSticker) {
+            payload0.metadata_dataclass = JSON.stringify(Object.assign(
+                { media_accessibility_metadata: { alt_text: null } },
+                msg.metadataDataclass
+            ));
+        }
+
         var tasks = [
             {
                 label: '46',

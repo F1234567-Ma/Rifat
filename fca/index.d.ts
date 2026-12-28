@@ -87,6 +87,30 @@ declare module 'rs-rifat' {
       longitude: number;
       current?: boolean;
     };
+    /** Messenger music sticker (XMA vinyl card); songId must be the real Messenger song_id. */
+    musicSticker?: {
+      songId: string;
+      title?: string;
+      artist?: string;
+      subtitle?: string;
+      startTimeMs?: number;
+      explicit?: boolean;
+    };
+    metadataDataclass?: Record<string, unknown>;
+  };
+
+  export type MusicTrack = {
+    id: string;
+    songId: string;
+    raw_song_id: string | null;
+    audio_cluster_id: string;
+    title: string;
+    artist: string;
+    durationMs: number;
+    startTimeMs: number;
+    explicit: boolean;
+    image: string | null;
+    audioUrl: string | null;
   };
 
   // ============================================================================
@@ -141,6 +165,11 @@ declare module 'rs-rifat' {
     forwardMessage: (messageID: string, threadID: string, callback?: (err?: Error) => void) => Promise<void>;
     forwardAttachment: (attachmentID: string, userOrUsers: string | string[], callback?: (err?: Error) => void) => Promise<void>;
     pinMessage: (pinMode: boolean, messageID: string, threadID: string, callback?: (err?: Error) => void) => Promise<void>;
+
+    // Music stickers
+    searchMusic: (query: string, options?: { limit?: number; product?: "FB_NOTES" | "FB_CAMERA" }, callback?: (err: Error | null, tracks?: MusicTrack[]) => void) => Promise<MusicTrack[]>;
+    sendMusicSticker: (track: MusicTrack | string, threadID: string, options?: { mode?: "audio" | "sticker" | "both"; cover?: boolean; bitrate?: number }, callback?: (err: Error | null, info?: any) => void) => Promise<{ messageID: string; threadID: string; songID: string; title: string; artist: string; mode: string }>;
+    musicCardSupported?: boolean;
 
     // Reactions & Interactions
     setMessageReaction: (reaction: string, messageID: string, threadID: string, callback?: (err?: Error) => void, forceCustomReaction?: boolean) => Promise<void>;
