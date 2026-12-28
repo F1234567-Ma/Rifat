@@ -504,10 +504,32 @@ module.exports = function (defaultFuncs, api, ctx) {
         // Now: if the DM is E2EE-connected, ALL sends (text or attachment) go through the
         // Noise WebSocket / Signal Protocol bridge. Only non-E2EE DM attachments fall back
         // to OldMessage; everything else falls through to the normal MQTT path below.
-        var useE2EE = isSingleUser && api.e2ee && typeof api.e2ee.isConnected === "function" && api.e2ee.isConnected();
-        var useE2EEGroup = !isSingleUser && api.e2ee && typeof api.e2ee.isKnownE2EEGroup === "function" &&
-            api.e2ee.isKnownE2EEGroup(String(threadID)) && typeof api.e2ee.isConnected === "function" && api.e2ee.isConnected();
-        useE2EE = useE2EE || useE2EEGroup;
+        var e2eeConnected = !!(api.e2ee && typeof api.e2ee.isConnected === "function" && api.e2ee.isConnected());
+        var knownE2EEThread = !!(api.e2ee && typeof api.e2ee.isKnownE2EEThread === "function" &&
+            api.e2ee.isKnownE2EEThread(String(threadID)));
+        var knownE2EEGroup = !!(api.e2ee && typeof api.e2ee.isKnownE2EEGroup === "function" &&
+            api.e2ee.isKnownE2EEGroup(String(threadID)));
+        // A thread we have actually received E2EE messages from is E2EE,
+        // whatever isSingleUser detection guessed (uncached group threads
+        // used to fall through to MQTT and vanish inside the encrypted
+        // thread). Known-thread evidence beats the DM/group guess.
+        var useE2EE = e2eeConnected && (isSingleUser || knownE2EEThread || knownE2EEGroup);
+        if (knownE2EEThread || knownE2EEGroup) {
+            logger.info("sendMessage", "[e2ee-route] thread=" + threadID + " single=" + !!isSingleUser +
+                " knownThread=" + knownE2EEThread + " knownGroup=" + knownE2EEGroup +
+                " connected=" + e2eeConnected + " via=" + (useE2EE ? "e2ee-bridge" : "mqtt-fallback"));
+            if (!e2eeConnected && typeof api.connectE2EE === "function") {
+                // Bridge down on a known E2EE thread: kick a reconnect now
+                // instead of silently sending plaintext into an encrypted
+                // thread. Fire-and-forget; the send below still falls back
+                // so this reply is not held hostage to the handshake.
+                logger.error("sendMessage", "[e2ee-route] E2EE bridge disconnected for known E2EE thread " +
+                    threadID + " — triggering reconnect, this reply may not deliver");
+                Promise.resolve(api.connectE2EE()).catch(function (e) {
+                    logger.error("sendMessage", "[e2ee-route] reconnect failed: " + (e && e.message ? e.message : e));
+                });
+            }
+        }
 
         // Music stickers / metadata dataclasses must NOT go through the
         // E2EE bridge: it only forwards body text + attachments, so a

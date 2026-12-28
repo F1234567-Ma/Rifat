@@ -246,6 +246,18 @@ class E2EEBridge {
             const normalizedThreadId = normalizeThreadId(msg.threadId);
             this._knownE2EEThreads = this._knownE2EEThreads || new Set();
             this._knownE2EEThreads.add(normalizedThreadId);
+            // Register groups too: sendMessage routes group replies through
+            // the bridge only for known E2EE groups. Only the native path
+            // used to add them, so vendor-received group threads were never
+            // known and every reply went over MQTT into an encrypted
+            // thread, where Facebook silently drops it.
+            if (msg.isGroup && normalizedThreadId) {
+                this._knownE2EEGroups = this._knownE2EEGroups || new Set();
+                this._knownE2EEGroups.add(String(normalizedThreadId));
+                this.ctx.threadTypes = this.ctx.threadTypes || {};
+                this.ctx.threadTypes[String(normalizedThreadId)] = 'group';
+            }
+            logger.info("E2EE", "[recv] thread=" + normalizedThreadId + " group=" + !!msg.isGroup + " kind=" + (msg.kind || "text"));
             if (msg.id) boundedSet(this._msgThreadMap, String(msg.id), normalizedThreadId, 500);
             if (msg.replyTo && msg.replyTo.messageId) boundedSet(this._msgThreadMap, String(msg.replyTo.messageId), normalizedThreadId, 500);
 
@@ -718,6 +730,10 @@ class E2EEBridge {
         if (!buffer) throw new Error("downloadMedia returned no data");
 
         return localMediaServer.serveBuffer(buffer, meta.mimeType);
+    }
+
+    isKnownE2EEThread(threadId) {
+        return !!(this._knownE2EEThreads && this._knownE2EEThreads.has(String(threadId)));
     }
 
     isKnownE2EEGroup(threadId) {

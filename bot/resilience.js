@@ -21,6 +21,7 @@ const state = {
     timer: null,
     startedAt: Date.now(),
     lastE2eeOk: Date.now(),
+    e2eeEverConnected: false,
     lastE2eeTry: 0,
     e2eeAttempts: 0,
     e2eeTrying: false,
@@ -106,6 +107,7 @@ async function guardE2EE() {
     const connected = e2eeConnected(api);
     if (connected === true) {
         state.lastE2eeOk = Date.now();
+        state.e2eeEverConnected = true;
         // fca reports "connected" even when the Noise socket is stuck on an
         // expired CAT token; a fresh login is the only way out of that state.
         if (api.e2ee && api.e2ee._e2eeAuthBroken) {
@@ -123,9 +125,11 @@ async function guardE2EE() {
     if (connected === null)
         return;
     const now = Date.now();
-    if (now - state.lastE2eeOk < E2EE_STALE_MS || state.e2eeTrying)
+    if (state.e2eeTrying)
         return;
-    if (now - state.lastE2eeOk > E2EE_RELOGIN_MS) {
+    if (state.e2eeEverConnected && now - state.lastE2eeOk < E2EE_STALE_MS)
+        return;
+    if (state.e2eeEverConnected && now - state.lastE2eeOk > E2EE_RELOGIN_MS) {
         state.lastE2eeOk = now;
         return relogin("e2ee-dead");
     }
@@ -140,6 +144,7 @@ async function guardE2EE() {
         await api.connectE2EE();
         if (e2eeConnected(api) !== false) {
             state.lastE2eeOk = Date.now();
+            state.e2eeEverConnected = true;
             state.e2eeAttempts = 0;
             log.success("WATCHDOG", "E2EE inbox reconnected");
         }
@@ -218,6 +223,10 @@ module.exports = {
             return;
         state.startedAt = Date.now();
         state.timer = setInterval(tick, TICK_MS);
+        // E2EE is not auto-connected at login; without this the inbox stays
+        // dead until the first watchdog tick + stale window (~5-6 min),
+        // which looks exactly like "commands do not work in E2EE chats".
+        guardE2EE().catch(() => {});
         if (state.timer.unref)
             state.timer.unref();
         log.info("WATCHDOG", "Long-run watchdog started (E2EE, listener, cache and heap checks)");
