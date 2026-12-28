@@ -1,5 +1,10 @@
 const axios = require("axios");
-const yt = require("./assets/yt");
+
+// The yt helper pulls @distube/ytdl-core; a host without it must lose only
+// the YouTube fallback, not the whole command.
+let yt = null;
+try { yt = require("./assets/yt"); }
+catch (err) { console.error("[music] yt helper unavailable: " + (err && err.message)); }
 
 const MAX_BYTES = 60 * 1024 * 1024;
 const MIME_EXT = {
@@ -17,6 +22,19 @@ const URL_FIELDS = [
 
 function logErr(step, err) {
 	try { console.error("[music] " + step + ": " + ((err && (err.message || err.error || err.code)) || err)); } catch (_) { }
+}
+
+// A hung axios/GraphQL/MQTT call used to swallow the whole command: the user
+// saw the reaction and nothing else. Every step now has a deadline.
+function withTimeout(promise, ms, label) {
+	return new Promise((resolve, reject) => {
+		const timer = setTimeout(() => reject(new Error(label + " timeout (" + ms + "ms)")), ms);
+		if (timer.unref) timer.unref();
+		promise.then(
+			v => { clearTimeout(timer); resolve(v); },
+			e => { clearTimeout(timer); reject(e); }
+		);
+	});
 }
 
 function fbAudioUrl(track) {
@@ -105,6 +123,7 @@ async function fromCatalogue(api, query) {
 }
 
 async function fromYouTube(query) {
+	if (!yt) throw new Error("YouTube helper nei (ytdl-core install kora nei)");
 	const results = await yt.search(query, 3);
 	if (!results.length) return null;
 	const video = results[0];
@@ -140,6 +159,8 @@ module.exports = {
 	langs: {
 		en: {
 			guide: "🎵 Music\n\n{pn} <song name> → audio\n{pn} -s <song name> → music sticker\n{pn} dbg <song name> → test report\n\nExample:\n {pn} akash",
+			ack: "🔎 \"%1\" khujchi...",
+			stickerSent: "✅ Music sticker pathano hoyeche: %1",
 			notFound: "❌ | \"%1\" er jonno kono gaan paoa jayni (catalogue + YouTube dutoi try korechi).",
 			noCard: "❌ | Music sticker pathano jacche na — ei FCA build e music card (XMA) support nei. Chat e audio pathano hobe na; card support add holei -s kaj korbe.",
 			noCardTrack: "❌ | Music sticker er jonno ei gaan ti Messenger catalogue e paini, tai card banano jacche na.",
@@ -180,6 +201,10 @@ module.exports = {
 			if (!query) return await reply(getLang("guide"));
 
 			react("⏳");
+			// Chat ack before any network call: a hung step must never look
+			// like "the bot sent a reaction and died".
+			try { await api.sendMessage(getLang("ack", query), threadID); }
+			catch (err) { logErr("ack", err); await reply(getLang("ack", query)); }
 
 			// ---- sticker: card or nothing, never a plain audio substitute ----
 			if (mode === "sticker") {
@@ -188,9 +213,11 @@ module.exports = {
 					return await reply(getLang("noCard"));
 				}
 				let tracks = [];
-				try { tracks = await api.searchMusic(query, { limit: 20, product: "FB_NOTES" }); } catch (err) { logErr("sticker search", err); }
+				try { tracks = await withTimeout(api.searchMusic(query, { limit: 20, product: "FB_NOTES" }), 20000, "FB_NOTES search"); }
+				catch (err) { logErr("sticker search", err); }
 				if (!Array.isArray(tracks) || !tracks.length) {
-					try { tracks = await api.searchMusic(query, { limit: 20 }); } catch (err) { logErr("sticker search 2", err); }
+					try { tracks = await withTimeout(api.searchMusic(query, { limit: 20 }), 20000, "catalogue search"); }
+					catch (err) { logErr("sticker search 2", err); }
 				}
 				const track = (Array.isArray(tracks) && (tracks.find(t => t && t.raw_song_id) || tracks[0])) || null;
 				if (!track) {
@@ -198,8 +225,10 @@ module.exports = {
 					return await reply(getLang("noCardTrack"));
 				}
 				try {
-					await api.sendMusicSticker(track, threadID, { mode: "sticker" });
-					return react("🎵");
+					const out = await withTimeout(api.sendMusicSticker(track, threadID, { mode: "sticker" }), 45000, "sticker send");
+					if (!out || !out.messageID) throw new Error("sticker send returned no message id");
+					react("🎵");
+					return await reply(getLang("stickerSent", labelOf(track.title, track.artist, query)));
 				} catch (err) {
 					logErr("sticker send", err);
 					react("❌");
@@ -211,13 +240,13 @@ module.exports = {
 			if (mode === "debug") {
 				let catalogue = "empty", youtube = "empty", audio = null;
 				try {
-					const got = await fromCatalogue(api, query);
+					const got = await withTimeout(fromCatalogue(api, query), 60000, "catalogue");
 					catalogue = got ? "ok: " + labelOf(got.title, got.artist) : "empty";
 					audio = got;
 				} catch (err) { catalogue = "❌ " + ((err && (err.message || err.code)) || "error"); }
 				if (!audio) {
 					try {
-						const got = await fromYouTube(query);
+						const got = await withTimeout(fromYouTube(query), 60000, "youtube");
 						youtube = got ? "ok: " + labelOf(got.title, got.artist) : "empty";
 						audio = got;
 					} catch (err) { youtube = "❌ " + ((err && (err.message || err.code)) || "error"); }
@@ -225,11 +254,11 @@ module.exports = {
 				let upload = "-";
 				if (audio) {
 					try {
-						const ids = await api.uploadAttachment({
+						const ids = await withTimeout(api.uploadAttachment({
 							buffer: audio.buffer,
 							filename: fileFor(audio.title, audio.contentType),
 							contentType: audio.contentType || "audio/mp4"
-						});
+						}), 60000, "upload");
 						const id = Array.isArray(ids) ? ids[0] : ids;
 						upload = id && typeof id === "object" ? Object.keys(id).find(k => /_id$|^id$|fbid/.test(k)) || "object" : "ok";
 					} catch (err) { upload = "❌ " + ((err && (err.message || err.error)) || "error"); }
@@ -241,9 +270,9 @@ module.exports = {
 
 			// ---- audio: catalogue first, YouTube as the fallback ----
 			let audio = null;
-			try { audio = await fromCatalogue(api, query); } catch (err) { logErr("catalogue", err); }
+			try { audio = await withTimeout(fromCatalogue(api, query), 60000, "catalogue"); } catch (err) { logErr("catalogue", err); }
 			if (!audio) {
-				try { audio = await fromYouTube(query); } catch (err) { logErr("youtube", err); }
+				try { audio = await withTimeout(fromYouTube(query), 60000, "youtube"); } catch (err) { logErr("youtube", err); }
 			}
 			if (!audio) {
 				react("❌");
@@ -251,14 +280,14 @@ module.exports = {
 			}
 
 			try {
-				await api.sendMessage({
+				await withTimeout(api.sendMessage({
 					body: labelOf(audio.title, audio.artist),
 					attachment: {
 						buffer: audio.buffer,
 						filename: fileFor(audio.title, audio.contentType),
 						contentType: audio.contentType || "audio/mp4"
 					}
-				}, threadID);
+				}, threadID), 120000, "audio send");
 				return react("🎵");
 			} catch (err) {
 				logErr("send", err);
