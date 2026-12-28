@@ -217,8 +217,7 @@ module.exports = function (defaultFuncs, api, ctx) {
         throw new Error("sendMusicSticker: no real Messenger song_id for \"" + (t.title || "") +
           "\" — sticker not sent (would render as text/wrong song)");
       const url = t && (t.audioUrl || t.progressive_download_url || t.url);
-      if (!url && wantMode !== "sticker")
-        throw new Error("sendMusicSticker: pass a searchMusic result or a track with a playable audio URL");
+      if (!url) throw new Error("sendMusicSticker: pass a searchMusic result or a track with a playable audio URL");
       const title = t.title || "", artist = t.artist || "";
       const caption = artist ? title + " — " + artist : title;
       const songId = t.raw_song_id || t.songId || t.song_id || t.audio_cluster_id || t.id; // sticker/both: raw only (checked above)
@@ -227,88 +226,25 @@ module.exports = function (defaultFuncs, api, ctx) {
       // native card's caption line). Failure here must not block audio.
       let stickerInfo = null;
       if (wantMode === "both" || wantMode === "sticker") {
-        if (api.musicCardSupported !== true) {
-          const unsupported = new Error("music sticker card is not supported by this FCA build");
-          unsupported.code = "MUSIC_CARD_UNSUPPORTED";
-          throw unsupported;
-        }
-        // The XMA task is rejected with "Couldn't send" on some
-        // accounts/threads even though the identical payload works
-        // elsewhere (live 2026-12-28, audio mode fine). A rejection
-        // ack means nothing was posted, so walking payload variants
-        // is safe — first variant that acks a messageID wins:
-        //   xma          captured form, empty body (friend FCA)
-        //   xma-merged   empty body + accessibility dataclass + numeric
-        //   xma-alt-id   empty body + catalogue id instead of raw song_id
-        //   share-card   OldMessage message_share_attachment/fromURI
-        // NO send_type-6 url-card: live 2026-12-28 it acked and
-        // rendered as a raw fbcdn link, stopping the walk.
-        // NO caption-body XMA variant: live 2026-12-28 it acked and
-        // rendered as plain text "Akash — Tanveer Evan, Piran Khan",
-        // stopping the walk before the card variants.
-        const caption = title + (artist ? " — " + artist : "");
-        const stickerBase = {
-          songId, title, artist,
-          startTimeMs: t.startTimeMs != null ? t.startTimeMs : (t.start_time != null ? t.start_time : 0),
-          explicit: Boolean(t.explicit != null ? t.explicit : t.is_explicit)
-        };
-        const variants = [
-          { name: "xma", msg: { body: "", musicSticker: stickerBase } },
-          { name: "xma-no-logging", msg: { body: "", musicSticker: Object.assign({}, stickerBase, { noLogging: true }) } },
-          { name: "xma-content-type", msg: { body: "", musicSticker: Object.assign({}, stickerBase, { contentType: true }) } },
-          { name: "xma-sticker-type", msg: { body: "", musicSticker: Object.assign({}, stickerBase, { stickerType: true }) } },
-          { name: "xma-merged", msg: { body: "", musicSticker: Object.assign({}, stickerBase, { mergeAccessibility: true, numeric: true }) } }
-        ];
-        if (t.id && String(t.id) !== String(songId)) {
-          variants.push({ name: "xma-alt-id", msg: { body: "", musicSticker: Object.assign({}, stickerBase, { songId: String(t.id) }) } });
-        }
-
-        let stickerErr = null;
-        for (const variant of variants) {
-          try {
-            stickerInfo = await api.sendMessage(variant.msg, threadID);
-            if (stickerInfo && stickerInfo.messageID) {
-              stickerErr = null;
-              console.log("[fca-music] sticker sent via " + variant.name +
-                " (song_id=" + songId + ", messageID=" + stickerInfo.messageID + ")");
-              break;
+        // Captured form (friend's working bot, fca-music-reaction):
+        // caption body "artist - title" + musicSticker XMA dataclass.
+        // Empty-body variants were rejected by the server live
+        // 2026-12-28; do not change the body format.
+        try {
+          stickerInfo = await api.sendMessage({
+            body: artist ? artist + " - " + title : title,
+            musicSticker: {
+              songId, title, artist,
+              startTimeMs: t.startTimeMs != null ? t.startTimeMs : (t.start_time != null ? t.start_time : 0),
+              explicit: Boolean(t.explicit != null ? t.explicit : t.is_explicit)
             }
-            stickerErr = new Error(variant.name + ": no messageID in ack");
-          } catch (e) {
-            stickerErr = e;
-          }
-          console.error("[fca-music] sticker variant " + variant.name + " failed:",
-            stickerErr && (stickerErr.message || stickerErr));
-          await new Promise(r => setTimeout(r, 500));
+          }, threadID);
+          console.log("[fca-music] sticker sent (song_id=" + songId +
+            ", messageID=" + (stickerInfo && stickerInfo.messageID) + ")");
+        } catch (e) {
+          console.error("[fca-music] native sticker send failed:", e && (e.message || e));
+          throw e;
         }
-
-        if (stickerErr && t.audioUrl && typeof api.OldMessage === "function") {
-          try {
-            stickerInfo = await new Promise((res, rej) => {
-              api.OldMessage({ body: "", url: t.audioUrl }, threadID,
-                (err, data) => err ? rej(err) : res(data), null, false);
-            });
-            if (stickerInfo && stickerInfo.messageID) {
-              stickerErr = null;
-              console.log("[fca-music] sticker sent via share-card (messageID=" + stickerInfo.messageID + ")");
-            } else {
-              stickerErr = new Error("share-card: no messageID in ack");
-            }
-          } catch (e) {
-            stickerErr = e;
-            console.error("[fca-music] sticker variant share-card failed:",
-              stickerErr && (stickerErr.message || stickerErr.error || stickerErr));
-          }
-        }
-
-        if (stickerErr && wantMode === "sticker") {
-          const fail = new Error(
-            "music sticker rejected by server on every variant (song_id=" + songId +
-            ", title=\"" + title + "\"): " +
-            ((stickerErr && (stickerErr.message || stickerErr.error)) || stickerErr));
-          throw fail;
-        }
-        // both mode: sticker failure must not block the audio bubble.
         if (wantMode === "sticker") {
           const out = { messageID: stickerInfo && stickerInfo.messageID, stickerMessageID: stickerInfo && stickerInfo.messageID, threadID: String(threadID), songID: songId, title, artist, mode: "sticker" };
           if (callback) callback(null, out);
