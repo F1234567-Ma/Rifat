@@ -3,12 +3,10 @@
 const logger = require("../../../func/logger");
 const { generateOfflineThreadingID, getCurrentTimestamp } = require("../../utils/format");
 
-// Messenger "Facebook reactions" row (the animated set Messenger shows above the
-// plain emoji). Captured from the app: they travel with reaction_style 2, and
-// "care" is the same heart as "love" with reaction_style 3. The styles are an
-// optimisation only: Messenger paints them optimistically and the server can roll
-// an unsupported one back a moment later, so every named reaction is re-applied
-// with the plain style afterwards (see CONFIRM_DELAY_MS below).
+// Messenger "Facebook reactions" row (the big animated set). Captured from the
+// app: they travel with reaction_style 2, and "care" is the same heart as "love"
+// with reaction_style 3. A named reaction is always sent with its style — never
+// followed by a plain re-send, since that is what downgraded it to the old one.
 const FACEBOOK_REACTIONS = {
   like: { value: "👍", style: 2 },
   love: { value: "❤", style: 2 },
@@ -18,11 +16,6 @@ const FACEBOOK_REACTIONS = {
   sad: { value: "😢", style: 2 },
   angry: { value: "😡", style: 2 }
 };
-
-// How long to wait before re-sending a styled reaction as a plain one.
-const CONFIRM_DELAY_MS = Number(process.env.FCA_REACTION_CONFIRM_DELAY) || 1200;
-
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function normalizeReaction(reaction) {
   if (typeof reaction !== "string") return { value: reaction, style: null };
@@ -156,24 +149,7 @@ module.exports = function (defaultFuncs, api, ctx) {
       return e2eeResult;
     }
 
-    const animated = named.style != null && forceCustomReaction !== true && reactionValue !== "";
-
-    const result = (async () => {
-      const first = await publish(finalThreadID, messageID, reactionValue, reactionStyle);
-      if (animated) {
-        // Messenger shows the styled reaction immediately and the server can drop
-        // it again ~1s later when the style is not supported for that emoji, which
-        // looked like "love/haha flip back to the old reaction". Re-applying the
-        // same emoji with the plain style keeps the reaction the user asked for.
-        await sleep(CONFIRM_DELAY_MS);
-        try {
-          await publish(finalThreadID, messageID, reactionValue, null);
-        } catch (e) {
-          logger("setMessageReaction confirm" + (e && e.message ? e.message : e), "warn");
-        }
-      }
-      return first;
-    })();
+    const result = publish(finalThreadID, messageID, reactionValue, reactionStyle);
 
     if (cb) result.then(r => cb(null, r), e => cb(e));
     return result;
