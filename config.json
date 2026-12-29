@@ -189,21 +189,20 @@
     "notes": "MiraX AI API key. Get it from Telegram @miraxAi_bot."
   },
   "fixer": {
-    "provider": "gemini",
+    "provider": "groq",
     "repository": "otherwarks2-dev/my_own_v3",
     "keys": {
       "gemini": "AQ.Ab8RN6InTYLj7Rxxg08Nmnid88OKHKn0FpZnuUcemPreFKPwiw",
-      "openai": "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",
-      "anthropic": "",
+      "groq": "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",
       "openhands": "sk-oh-aIYhdLPLdQaJwHUZYg5iCEi5mqCZlmET"
     },
-    "notes": "AI providers for RS AI 1.0. Gemini answers first, then Claude, then OpenAI. The OpenHands cloud agent is off by default (openhandsEnabled=false) because the account needs its own LLM key; turn it on only after that key is set, or use *fixer oh <কাজ> for one job. Keys: type *fixer key <provider> <key> (stored in data/fixer.keys.json, git-ignored) or fill keys here. *fixer doctor live-tests everything.",
+    "notes": "AI providers for RS AI 1.0: Gemini first, Groq as failover (api.groq.com/openai/v1; openai/gpt-oss-120b, then qwen/qwen3.8-27b, openai/gpt-oss-20b), and the OpenHands agent which stays off until openhandsEnabled=true. llama-3.3-70b-versatile is not offered to this Groq key. Keys: type *fixer key <provider> <key> (stored in data/fixer.keys.json, git-ignored) or fill keys here.",
     "openhandsFirst": false,
     "openhandsWaitSeconds": 420,
     "openhandsModel": "claude-sonnet-4-5",
     "openhandsUseRepo": false,
     "models": {
-      "openai": "gpt-4.1"
+      "groq": "openai/gpt-oss-120b"
     },
     "openhandsEnabled": false
   }

@@ -23,13 +23,12 @@ const BLOCKED_DIRS = /^(node_modules|fca|\.git|logs|database|\.agent_tmp)[\\/]/;
 const VERSION = "RS AI 1.0";
 const DEVELOPER = "RS Rifat";
 // Claude first, then ChatGPT, then Gemini; OpenRouter only when a key exists
-const PRIORITY = ["gemini", "anthropic", "openai"];
+const PRIORITY = ["groq", "gemini"];
 
 const ENGINE_ALIASES = {
 oh: "openhands", openhands: "openhands", cloud: "openhands",
 gemini: "gemini", gem: "gemini",
-claude: "anthropic", anthropic: "anthropic",
-gpt: "openai", chatgpt: "openai", openai: "openai"
+groq: "groq", llama: "groq", llm: "groq"
 };
 
 const PROVIDERS = {
@@ -37,9 +36,7 @@ const PROVIDERS = {
 		env: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
 		model: "gemini-3.5-flash"
 	},
-	openai: { env: ["OPENAI_API_KEY"], model: "gpt-4.1-mini", baseURL: "https://api.openai.com/v1" },
-	openrouter: { env: ["OPENROUTER_API_KEY"], model: "anthropic/claude-sonnet-4.5", fallbackModels: ["z-ai/glm-5.3:free", "particle-ai/particle-1:free"], baseURL: "https://openrouter.ai/api/v1" },
-	anthropic: { env: ["ANTHROPIC_API_KEY"], model: "claude-sonnet-4-5" },
+	groq: { env: ["GROQ_API_KEY"], model: "llama-3.3-70b-versatile", baseURL: "https://api.groq.com/openai/v1" },
 	openhands: { env: ["OPENHANDS_CLOUD_API_KEY", "OPENHANDS_API_KEY"], model: "openhands", baseURL: "https://app.all-hands.dev" }
 };
 
@@ -47,6 +44,14 @@ const SYSTEM = `You are ${VERSION}, the AI repair engineer built into this GoatB
 Your developer is ${DEVELOPER}. If someone asks who made you or which version you are, answer "আমি ${VERSION}, আমাকে বানিয়েছেন ${DEVELOPER}" once, then help them. Never name any other maker and never rename yourself.
 
 The bot lives in a git repo: scripts/cmds/*.js (commands), scripts/events/*.js (events), bot/ (handlers, login), utils.js, database/, config.json.
+
+Bot API facts (GoatBot v3) — rely on these instead of guessing:
+- onStart({ message, event, args, usersData, threadsData, api, commandName }): args is an ARRAY of words. Use args[0] or args.join(" "), never args.split(...).
+- onChat/onEvent receive the same shape; event.senderID, event.threadID, event.messageID, event.body, event.attachments, event.type.
+- message.reply(text | { body, attachment }), message.send, message.unsend(id), message.reaction(emoji, true|false).
+- global.GoatBot.config holds config.json; global.GoatBot.commands / eventCommands hold loaded modules; global.GoatBot.onReply / onReaction wait for the next message.
+- Available packages: axios, fs-extra, moment-timezone, canvas is NOT installed — never require it.
+- commands must export { config, onStart } (or onChat/onEvent for events); config needs name, version, author, countDown, role, description, category, guide.
 
 Your job: find the real cause of the reported problem, then return the complete fixed file(s).
 
@@ -331,7 +336,7 @@ try {
 const names = (dir) => fs.readdirSync(dir).filter(f => f.endsWith(".js")).sort();
 const cmds = names(cmdsDir());
 const events = fs.existsSync(eventsDir()) ? names(eventsDir()) : [];
-const tree = repoTree();
+const tree = repoTree(120);
 return `commands (${cmds.length}): ${cmds.join(", ")}\nevents (${events.length}): ${events.join(", ")}\nrepo files (${tree.length}): ${tree.join(", ")}`;
 } catch {
 return "";
@@ -550,48 +555,36 @@ async function askOpenAICompatible({ baseURL, key, model, history, extraHeaders 
 	return text;
 }
 
-async function askAnthropic(key, model, history) {
-	const res = await axios.post("https://api.anthropic.com/v1/messages", {
-		model,
-		max_tokens: 16000,
-		system: SYSTEM,
-		messages: normalize(history)
-	}, {
-		headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
-		timeout: 300000
-	});
-	if (res.data?.stop_reason === "max_tokens") throw new Error("উত্তর বড় হয়ে কেটে গেছে, ছোট করে আবার বলো");
-	return (res.data?.content || []).filter(c => c.type === "text").map(c => c.text).join("");
-}
-
 async function askProvider(provider, history) {
 	const model = modelOf(provider);
 	const key = apiKeyOf(provider);
 
 	if (provider === "gemini") return askGemini(key, model, history);
-	if (provider === "anthropic") return askAnthropic(key, model, history);
-	if (provider === "openrouter") {
-		const models = [model, ...(PROVIDERS.openrouter.fallbackModels || [])].filter(Boolean);
-		let lastError = null, creditsMissing = null;
-		for (const candidate of models) {
-			try {
-				return await askOpenAICompatible({
-					baseURL: PROVIDERS.openrouter.baseURL,
-					key,
-					model: candidate,
-					history,
-					extraHeaders: { "HTTP-Referer": "https://github.com/otherwarks2-dev/my_own_v3", "X-Title": `${VERSION} fixer` }
-				});
-			} catch (e) {
-				lastError = e;
-				if (e.response?.status === 402) creditsMissing = e;
-				// 402 no credits, 404 no provider, 429 rate limited: another model may still answer
-				if (![402, 404, 429].includes(e.response?.status)) throw e;
-			}
-		}
-		throw creditsMissing || lastError;
+	if (provider === "groq") {
+	        // a model this key cannot reach answers 404 at once, so try the next;
+	        // a 429 means this minute's tokens are gone, so wait out retry-after
+	        const models = [model, ...(PROVIDERS.groq.fallbackModels || [])].filter(Boolean);
+	        let lastError = null;
+	        for (const candidate of models) {
+	                for (let attempt = 0; attempt < 2; attempt++) {
+	                        try {
+	                                return await askOpenAICompatible({ baseURL: PROVIDERS.groq.baseURL, key, model: candidate, history });
+	                        } catch (e) {
+	                                lastError = e;
+	                                const status = e.response?.status;
+	                                if (status === 429 && attempt === 0) {
+	                                        const wait = Math.min(Number(e.response?.headers?.["retry-after"]) || 6, 20) * 1000;
+	                                        await new Promise(r => setTimeout(r, wait));
+	                                        continue;
+	                                }
+	                                if (![400, 404, 429].includes(status)) throw e;
+	                                break;
+	                        }
+	                }
+	        }
+	        throw lastError;
 	}
-	return askOpenAICompatible({ baseURL: PROVIDERS.openai.baseURL, key, model, history });
+	throw new Error(`❌ ${provider} এই বটে নেই — আছে: ${Object.keys(PROVIDERS).join(", ")}`);
 }
 
 function providerChain(engine) {
@@ -626,7 +619,7 @@ async function askAI(history, { engine = "" } = {}) {
 	}
 
 	if (!chain.length)
-		throw new Error("কোনো AI key সেট করা নেই — *fixer key anthropic <key> অথবা *fixer key openhands <key>");
+		throw new Error("কোনো AI key সেট করা নেই — *fixer key gemini <key> অথবা *fixer key groq <key>");
 
 	const failures = [];
 	for (const provider of chain) {
@@ -646,66 +639,50 @@ async function askAI(history, { engine = "" } = {}) {
 }
 
 async function pingProvider(provider) {
-	const key = apiKeyOf(provider);
-	if (!key) return { ok: false, note: "key নেই — fixer key <provider> <key>" };
-	const started = Date.now();
-	try {
-		if (provider === "gemini") {
-			const res = await axios.post(
-				`https://generativelanguage.googleapis.com/v1beta/models/${modelOf("gemini")}:generateContent`,
-				{ contents: [{ role: "user", parts: [{ text: "ping" }] }], generationConfig: { maxOutputTokens: 256 } },
-				{ headers: { "x-goog-api-key": key }, timeout: 120000 }
-			);
-			const text = (res.data?.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
-			return { ok: true, note: `${Date.now() - started}ms${text ? "" : " · thinking only"}` };
-		}
-		if (provider === "openhands") {
-			await axios.get(`${PROVIDERS.openhands.baseURL}/api/v1/users/me`, {
-				headers: { Authorization: `Bearer ${key}` },
-				timeout: 30000
-			});
-			// the key can be valid while the account has no LLM of its own
-			const broken = openhandsBrokenReason();
-			return broken
-				? { ok: false, note: `key ঠিক আছে, কিন্তু conversation ফেল করছে — ${broken}` }
-				: { ok: true, note: `${Date.now() - started}ms · LLM key শুধু কাজ চালালেই বোঝা যাবে` };
-		}
-		if (provider === "anthropic") {
-			await axios.post("https://api.anthropic.com/v1/messages", {
-				model: modelOf("anthropic"),
-				max_tokens: 16,
-				messages: [{ role: "user", content: "ping" }]
-			}, {
-				headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
-				timeout: 60000
-			});
-			return { ok: true, note: `${Date.now() - started}ms` };
-		}
-			if (provider === "openrouter") {
-				await askProvider("openrouter", [{ role: "user", content: "ping" }]);
-				return { ok: true, note: `${Date.now() - started}ms` };
-			}
-			const base = PROVIDERS.openai.baseURL;
-			await axios.post(`${base}/chat/completions`, {
-				model: modelOf(provider),
-				max_tokens: 16,
-				messages: [{ role: "user", content: "ping" }]
-			}, {
-				headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-				timeout: 60000
-			});
-		return { ok: true, note: `${Date.now() - started}ms` };
-	} catch (e) {
-			const status = e.response?.status;
-			const raw = String(e.response?.data?.error?.message || e.message || "").slice(0, 90);
-			const quota = status === 402 || /quota|credit|billing/i.test(raw);
-			const hint = quota ? `credit নেই — ${provider === "openai" ? "platform.openai.com/settings/organization/billing" : "provider dashboard"}` : status === 429 ? "rate limited — একটু পরে" : raw;
-			return { ok: false, note: hint };
-	}
+        const key = apiKeyOf(provider);
+        if (!key) return { ok: false, note: "key নেই — fixer key <provider> <key>" };
+        const started = Date.now();
+        try {
+                if (provider === "gemini") {
+                        const res = await axios.post(
+                                `https://generativelanguage.googleapis.com/v1beta/models/${modelOf("gemini")}:generateContent`,
+                                { contents: [{ role: "user", parts: [{ text: "ping" }] }], generationConfig: { maxOutputTokens: 256 } },
+                                { headers: { "x-goog-api-key": key }, timeout: 120000 }
+                        );
+                        const text = (res.data?.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
+                        return { ok: true, note: `${Date.now() - started}ms${text ? "" : " · thinking only"}` };
+                }
+                if (provider === "openhands") {
+                        await axios.get(`${PROVIDERS.openhands.baseURL}/api/v1/users/me`, {
+                                headers: { Authorization: `Bearer ${key}` },
+                                timeout: 30000
+                        });
+                        // the key can be valid while the account has no LLM of its own
+                        const broken = openhandsBrokenReason();
+                        return broken
+                                ? { ok: false, note: `key ঠিক আছে, কিন্তু conversation ফেল করছে — ${broken}` }
+                                : { ok: true, note: `${Date.now() - started}ms · LLM key শুধু কাজ চালালেই বোঝা যাবে` };
+                }
+                await axios.post(`${PROVIDERS.groq.baseURL}/chat/completions`, {
+                        model: modelOf("groq"),
+                        max_tokens: 16,
+                        messages: [{ role: "user", content: "ping" }]
+                }, {
+                        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+                        timeout: 60000
+                });
+                return { ok: true, note: `${Date.now() - started}ms` };
+        } catch (e) {
+                const status = e.response?.status;
+                const raw = String(e.response?.data?.error?.message || e.message || "").slice(0, 90);
+                const quota = status === 402 || /quota|credit|billing/i.test(raw);
+                const hint = quota ? "credit শেষ — provider dashboard দেখো" : status === 401 ? "key ভুল বা মেয়াদ শেষ" : status === 429 ? "rate limited — একটু পরে" : raw;
+                return { ok: false, note: hint };
+        }
 }
 
 async function doctorText() {
-	const order = ["anthropic", "openai", "gemini", "openhands"];
+	const order = ["gemini", "groq", "openhands"];
 	const rows = [];
 	for (const provider of order) {
 		const result = await pingProvider(provider);
@@ -1050,7 +1027,7 @@ function engineLabel(provider) {
 	return ENGINE_LABELS[provider] || CHAT_LABEL;
 }
 
-const ENGINE_NAMES = /\b(openhands|openrouter|anthropic|openai|gemini|claude|gpt|deepseek|sonnet|haiku|flash)\b/gi;
+const ENGINE_NAMES = /\b(openhands|groq|llama|gemini|deepseek|flash)\b/gi;
 
 // error text from the engines can carry the provider or model name, so hide it
 function maskNames(text) {
@@ -1179,7 +1156,7 @@ const body = `${fellBack}${answer.replace(/<<<FILE[\s\S]*?<<<END>>>/g, "").trim(
 			} catch { /* fall through to the plain error */ }
 		}
 		await react("❌");
-		const hint = apiKeyOf("anthropic") || apiKeyOf("openai") || apiKeyOf("gemini")
+		const hint = apiKeyOf("gemini") || apiKeyOf("groq") || apiKeyOf("openhands")
 			? ""
 			: "\n💡 আরেকটা ইঞ্জিনের key বসালে (config.json → fixer.keys) এরর অনেক কম হবে";
 		await message.reply(`❌ ${maskNames(e.response?.data?.error?.message || e.message)}${note}${hint}${FOOTER}`);
@@ -1205,7 +1182,7 @@ provider: ${provider} | model: ${modelOf(provider)} | key: ${keyLabel}
 ${lines.join("\n")}
 🔗 হবে এই ক্রমে: ${order.length ? [...new Set(order.map(engineLabel))].join(" → ") : "কোনো key নেই"}
 🧑‍💻 ${engineLabel("openhands")} first: ${cloudFirst ? `on · ${Number(fixerConfig()?.openhandsWaitSeconds) || 60}s` : "off"}
-🎯 একবারের জন্য: fixer oh|gemini|claude|gpt <কাজ>
+🎯 একবারের জন্য: fixer oh|gemini|groq <কাজ>
 📌 যেমন: fixer provider gemini | fixer oh money.js এর error ঠিক করো
 📋 বদলাতে: fixer provider <name> | fixer model <name>
 🗂 ব্যাকআপ: ${backups ? `${backups} সেট` : "নেই"}${explain ? `\n☁️ OpenHands: ${explain}` : ""}`;
@@ -1253,8 +1230,8 @@ module.exports = {
 			bn: "RS AI 1.0 — ডেভেলপার RS Rifat। লগ পড়ে কারণ বের করে বটের কোড ঠিক করে"
 		},
 		guide: {
-			en: "{pn} <problem> — diagnose and fix\n{pn} last — read the newest errors from logs/error.log and fix\n{pn} <file.js> <what to do> — patch one file\n{pn} auto <problem> — apply the fix without asking\n{pn} apply — save the last patch (no reply needed, 30 min window)\n{pn} undo — restore the last saved set\n{pn} check <file.js> — syntax check\n{pn} provider <gemini|openai|openrouter|anthropic|openhands> | model <name> | models\n{pn} doctor — live test every provider\n{pn} key <provider> <key> — store a key from chat (kept in data/, never in git)\n{pn} oh|gemini|claude|gpt <task> — run this one job on that engine\n{pn} delegate <task> — just start an OpenHands conversation, no save\n{pn} about — who built RS AI 1.0\n{pn} status — providers, keys, backups\nSaves stay on this host — nothing is pushed to GitHub",
-			bn: "{pn} <সমস্যা> — সমস্যা বুঝে ফিক্স দেয়\n{pn} last — logs/error.log এর নতুন এরর পড়ে ফিক্স করে\n{pn} <file.js> <কী করতে হবে> — এক ফাইল প্যাচ\n{pn} auto <সমস্যা> — জিজ্ঞেস না করে সরাসরি সেভ\n{pn} apply — শেষ প্যাচ সেভ করো (reply না দিলেও হয়, ৩০ মিনিট পর্যন্ত থাকে)\n{pn} undo — শেষ সেভ ফিরিয়ে আনে\n{pn} check <file.js> — সিনট্যাক্স চেক\n{pn} provider / model — AI বদল\n{pn} provider gemini → এখন থেকে Gemini কাজ করবে (claude/gpt লিখলে ওটার নাম দাও)\n{pn} provider openhands → OpenHands এজেন্ট চালু (নিজের LLM key লাগবে)\n{pn} models — Gemini key দিয়ে কোন মডেল চলে\n{pn} doctor — সব AI লাইভ টেস্ট\n{pn} key <provider> <key> — চ্যাট থেকেই key বসাও\n{pn} oh|gemini|claude|gpt <কাজ> — শুধু এই কাজটা ওই AI দিয়ে করাবে\n   যেমন: {pn} gemini money.js এর error ঠিক করো\n{pn} delegate <কাজ> — শুধু OpenHands conversation খুলে লিংক দেয়, সেভ করে না\n{pn} about — RS AI 1.0 কে বানিয়েছে\n{pn} status — সব অবস্থা\n🔒 ফিক্স শুধু এই সার্ভারে সেভ হয় — GitHub-এ পুশ হয় না"
+			en: "{pn} <problem> — diagnose and fix\n{pn} last — read the newest errors from logs/error.log and fix\n{pn} <file.js> <what to do> — patch one file\n{pn} auto <problem> — apply the fix without asking\n{pn} apply — save the last patch (no reply needed, 30 min window)\n{pn} undo — restore the last saved set\n{pn} check <file.js> — syntax check\n{pn} provider <gemini|groq|openhands> | model <name> | models\n{pn} doctor — live test every provider\n{pn} key <provider> <key> — store a key from chat (kept in data/, never in git)\n{pn} oh|gemini|groq <task> — run this one job on that engine\n{pn} delegate <task> — just start an OpenHands conversation, no save\n{pn} about — who built RS AI 1.0\n{pn} status — providers, keys, backups\nSaves stay on this host — nothing is pushed to GitHub",
+			bn: "{pn} <সমস্যা> — সমস্যা বুঝে ফিক্স দেয়\n{pn} last — logs/error.log এর নতুন এরর পড়ে ফিক্স করে\n{pn} <file.js> <কী করতে হবে> — এক ফাইল প্যাচ\n{pn} auto <সমস্যা> — জিজ্ঞেস না করে সরাসরি সেভ\n{pn} apply — শেষ প্যাচ সেভ করো (reply না দিলেও হয়, ৩০ মিনিট পর্যন্ত থাকে)\n{pn} undo — শেষ সেভ ফিরিয়ে আনে\n{pn} check <file.js> — সিনট্যাক্স চেক\n{pn} provider / model — AI বদল\n{pn} provider gemini → এখন থেকে Gemini কাজ করবে (groq লিখলে ওটার নাম দাও)\n{pn} provider openhands → OpenHands এজেন্ট চালু (নিজের LLM key লাগবে)\n{pn} models — Gemini key দিয়ে কোন মডেল চলে\n{pn} doctor — সব AI লাইভ টেস্ট\n{pn} key <provider> <key> — চ্যাট থেকেই key বসাও\n{pn} oh|gemini|groq <কাজ> — শুধু এই কাজটা ওই AI দিয়ে করাবে\n   যেমন: {pn} gemini money.js এর error ঠিক করো\n{pn} delegate <কাজ> — শুধু OpenHands conversation খুলে লিংক দেয়, সেভ করে না\n{pn} about — RS AI 1.0 কে বানিয়েছে\n{pn} status — সব অবস্থা\n🔒 ফিক্স শুধু এই সার্ভারে সেভ হয় — GitHub-এ পুশ হয় না"
 		}
 	},
 
