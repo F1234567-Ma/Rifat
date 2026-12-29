@@ -23,7 +23,7 @@ const BLOCKED_DIRS = /^(node_modules|fca|\.git|logs|database|\.agent_tmp)[\\/]/;
 const VERSION = "RS AI 1.0";
 const DEVELOPER = "RS Rifat";
 // Claude first, then ChatGPT, then Gemini; OpenRouter only when a key exists
-const PRIORITY = ["anthropic", "openai", "gemini"];
+const PRIORITY = ["gemini", "anthropic", "openai"];
 
 const ENGINE_ALIASES = {
 oh: "openhands", openhands: "openhands", cloud: "openhands",
@@ -129,15 +129,22 @@ function modelOf(provider) {
 	return fixerConfig()?.models?.[provider] || fixerConfig()?.model || PROVIDERS[provider]?.model || "";
 }
 
+// the cloud agent stays off until the owner asks for it: Gemini answers first
+function openhandsEnabled() {
+	if (fixerConfig()?.openhandsEnabled === true) return true;
+	return getState().openhandsFirst === true;
+}
+
 function openhandsFirstOf() {
-const state = getState();
-if (typeof state.openhandsFirst === "boolean") return state.openhandsFirst;
-return fixerConfig()?.openhandsFirst !== false;
+	if (!openhandsEnabled()) return false;
+	const state = getState();
+	if (typeof state.openhandsFirst === "boolean") return state.openhandsFirst;
+	return fixerConfig()?.openhandsFirst === true;
 }
 
 function providerOf() {
-	const wanted = getState().provider || fixerConfig()?.provider || "anthropic";
-	return PROVIDERS[wanted] ? wanted : "anthropic";
+	const wanted = getState().provider || fixerConfig()?.provider || "gemini";
+	return PROVIDERS[wanted] ? wanted : "gemini";
 }
 
 function isAdmin(id) {
@@ -233,6 +240,41 @@ out.push(path.relative(root(), abs).split(path.sep).join("/"));
 };
 walk(root(), 0);
 return out;
+}
+
+// "upt.js" is not a file here, but upt2.js and uptime.js are; find the closest
+function fuzzyFiles(raw) {
+        const stem = path.basename(String(raw || "")).toLowerCase().replace(/\.[a-z0-9]+$/, "");
+        if (stem.length < 3) return [];
+        const hits = [];
+        for (const rel of repoTree()) {
+                const other = path.basename(rel).toLowerCase().replace(/\.[a-z0-9]+$/, "");
+                if (other === stem) continue;
+                let score = 0;
+                if (other.startsWith(stem)) score = 3;
+                else if (stem.startsWith(other) && other.length >= 4) score = 2;
+                else if (other.includes(stem)) score = 1;
+                if (score) hits.push({ rel, score, len: other.length });
+        }
+        return hits
+                .sort((a, b) => b.score - a.score || a.len - b.len || a.rel.length - b.rel.length)
+                .map(h => h.rel);
+}
+
+// a repair request that names a file which does not exist: answer now instead of
+// letting a model invent a patch for the wrong file
+function resolveNamedFiles(text) {
+        const raw = String(text || "");
+        let out = raw;
+        const missing = [];
+        if (!isRepairTask(raw) || /(বানাও|তৈরি|create|new file|add file|নতুন)/i.test(raw)) return { text: out, missing };
+        for (const name of extractPaths(raw)) {
+                if (resolveRead(name)) continue;
+                const hits = fuzzyFiles(name);
+                if (hits.length === 1) out = out.split(name).join(hits[0]);
+                else missing.push({ name, hits });
+        }
+        return { text: out, missing };
 }
 
 function guessFiles(text, limit = 3) {
@@ -384,6 +426,9 @@ async function buildPrompt({ text, reply, wantLog }) {
 
 	let prompt = redact(parts.join("\n\n"));
 	if (prompt.length > MAX_CONTEXT_CHARS) prompt = `${prompt.slice(0, MAX_CONTEXT_CHARS)}\n\n[context truncated]`;
+	// the model reads the end of the prompt most carefully: repeat the format there
+	prompt += "\n\n--- শেষ নির্দেশ ---\n"+"উপরের ফাইলগুলো থেকেই ঠিক করো এবং পুরো ফাইল <<<FILE path>>> ... <<<END>>> ব্লকে ফেরত দাও। "
+		+ "প্রশ্ন করবে না, অজুহাত দিও না, markdown fence দিও না। শুধু তখনই প্রশ্ন করো যখন কোনো ফাইলই দেওয়া হয়নি।";
 	return prompt;
 }
 
@@ -566,7 +611,7 @@ async function askAI(history, { engine = "" } = {}) {
 	// OpenHands fixes multi-file bugs better than any chat model, so give it the job
 	// first — unless its account just failed, which would only waste the budget
 	const cloudBroken = openhandsBrokenReason();
-	if (openhandsFirst && apiKeyOf("openhands") && !cloudBroken && isRepairTask(task)) {
+	if (openhandsFirst && openhandsEnabled() && apiKeyOf("openhands") && !cloudBroken && isRepairTask(task)) {
 		try {
 			const waitMs = (Number(fixerConfig()?.openhandsWaitSeconds) || 60) * 1000;
 			const result = await withDeadline(askOpenHands(task, { waitMs }), waitMs + 30000, "OpenHands");
@@ -865,6 +910,7 @@ function backupOf(abs, stamp) {
 	const dest = path.join(backupRoot(), stamp, relOf(abs));
 	fs.ensureDirSync(path.dirname(dest));
 	fs.copyFileSync(abs, dest);
+	return dest;
 }
 
 function reloadFile(abs) {
@@ -904,10 +950,19 @@ function applyFiles(rawFiles) {
 	const written = [];
 
 	for (const item of prepared) {
-		fs.ensureDirSync(path.dirname(item.abs));
-		if (item.existed) backupOf(item.abs, stamp);
-		fs.writeFileSync(item.abs, item.code);
-		written.push({ file: relOf(item.abs), created: !item.existed, reload: reloadFile(item.abs) });
+	        fs.ensureDirSync(path.dirname(item.abs));
+	        const backup = item.existed ? backupOf(item.abs, stamp) : "";
+	        fs.writeFileSync(item.abs, item.code);
+	        const reload = reloadFile(item.abs);
+	        // a file that parses but dies on require would take the command down:
+	        // put the previous version back instead of leaving the bot broken
+	        if (/^reload failed/.test(reload)) {
+	                if (backup) fs.copyFileSync(backup, item.abs);
+	                else fs.unlinkSync(item.abs);
+	                reloadFile(item.abs);
+	                return { ok: false, stamp, problems: [`${relOf(item.abs)} — ${reload}`, "আগের ভার্সন ফিরিয়ে দেওয়া হয়েছে, বট চলবে"] };
+	        }
+	        written.push({ file: relOf(item.abs), created: !item.existed, reload });
 	}
 
 	return { ok: true, stamp, written };
@@ -1057,7 +1112,16 @@ async function ask({ message, event, commandName, text, history = [], wantLog = 
 	if (ping.unref) ping.unref();
 
 	try {
-		const prompt = await buildPrompt({ text, reply: history.length ? null : event.messageReply, wantLog });
+		const resolved = history.length ? { text, missing: [] } : resolveNamedFiles(text);
+		if (resolved.missing.length) {
+			const lines = resolved.missing.map(m => m.hits.length
+				? `❓ ${m.name} বলে কোনো ফাইল নেই। কোনটা চাও?\n${m.hits.slice(0, 5).map(h => `• *fixer ${h} <কী ঠিক করতে হবে>`).join("\n")}`
+				: `❓ ${m.name} বলে কোনো ফাইল নেই। আসল নাম লিখে দাও, যেমন: *fixer scripts/cmds/uptime.js এর error ঠিক করো`);
+			clearInterval(ping);
+			await react("❓");
+			return message.reply(lines.join("\n\n") + FOOTER);
+		}
+		const prompt = await buildPrompt({ text: resolved.text, reply: history.length ? null : event.messageReply, wantLog });
 		const nextHistory = [...history, { role: "user", content: prompt }];
 		const { text: answer, provider } = await withDeadline(askAI(nextHistory, { engine }), budgetMs(), "AI উত্তর");
 		nextHistory.push({ role: "assistant", content: answer });
@@ -1107,7 +1171,7 @@ const body = `${fellBack}${answer.replace(/<<<FILE[\s\S]*?<<<END>>>/g, "").trim(
 			return message.reply(`⏱️ ${maskNames(e.message)}${note}\n🔁 আবার ছোট করে বলো, বা *fixer status দিয়ে কোন ইঞ্জিন চালু আছে দেখো${FOOTER}`)
 				.catch(() => { });
 		// every inline model failed: hand the job to OpenHands instead of dying
-		if (apiKeyOf("openhands") && !openhandsBrokenReason() && isRepairTask(text)) {
+		if (openhandsEnabled() && apiKeyOf("openhands") && !openhandsBrokenReason() && isRepairTask(text)) {
 			try {
 				const res = await delegateToOpenHands(`${text || "বটের এরর ঠিক করো"}\n\nThe bot runs on its own host (Railway/pm2). Never run git commit, git push, gh, or open a pull request: the owner publishes by hand. Reply with the complete fixed file(s) inside <<<FILE path>>> ... <<<END>>> blocks so the bot can write them locally.`);
 				await react("☁️");
@@ -1180,8 +1244,8 @@ module.exports = {
 		role: 2,
 		shortDescription: { en: "RS AI 1.0 — bot repair engineer", bn: "RS AI 1.0 — বটের AI ইঞ্জিনিয়ার" },
 		longDescription: {
-			en: "RS AI 1.0 by RS Rifat: reads the real error log, source files and git state, then proposes or applies complete fixes with backups, syntax checks and auto reload. Claude and OpenHands first, ChatGPT and Gemini as failover.",
-			bn: "RS AI 1.0 — ডেভেলপার RS Rifat। আসল এরর লগ, সোর্স ফাইল আর git অবস্থা পড়ে সম্পূর্ণ ফিক্স দেয় বা নিজেই সেভ করে — ব্যাকআপ, সিনট্যাক্স চেক ও অটো রিলোড সহ। আগে Claude আর OpenHands, ফেইলওভার ChatGPT ও Gemini।"
+			en: "RS AI 1.0 by RS Rifat: reads the real error log, source files and git state, then proposes or applies complete fixes with backups, syntax checks and auto reload. Gemini answers first, then Claude and ChatGPT; the OpenHands agent stays off until it is enabled.",
+			bn: "RS AI 1.0 — ডেভেলপার RS Rifat। আসল এরর লগ, সোর্স ফাইল আর git অবস্থা পড়ে সম্পূর্ণ ফিক্স দেয় বা নিজেই সেভ করে — ব্যাকআপ, সিনট্যাক্স চেক ও অটো রিলোড সহ। আগে Gemini, তারপর Claude আর ChatGPT; OpenHands এজেন্ট বন্ধ থাকে (চালু করলে ব্যবহার হবে)।"
 		},
 		category: "owner",
 		description: {
@@ -1190,7 +1254,7 @@ module.exports = {
 		},
 		guide: {
 			en: "{pn} <problem> — diagnose and fix\n{pn} last — read the newest errors from logs/error.log and fix\n{pn} <file.js> <what to do> — patch one file\n{pn} auto <problem> — apply the fix without asking\n{pn} apply — save the last patch (no reply needed, 30 min window)\n{pn} undo — restore the last saved set\n{pn} check <file.js> — syntax check\n{pn} provider <gemini|openai|openrouter|anthropic|openhands> | model <name> | models\n{pn} doctor — live test every provider\n{pn} key <provider> <key> — store a key from chat (kept in data/, never in git)\n{pn} oh|gemini|claude|gpt <task> — run this one job on that engine\n{pn} delegate <task> — just start an OpenHands conversation, no save\n{pn} about — who built RS AI 1.0\n{pn} status — providers, keys, backups\nSaves stay on this host — nothing is pushed to GitHub",
-			bn: "{pn} <সমস্যা> — সমস্যা বুঝে ফিক্স দেয়\n{pn} last — logs/error.log এর নতুন এরর পড়ে ফিক্স করে\n{pn} <file.js> <কী করতে হবে> — এক ফাইল প্যাচ\n{pn} auto <সমস্যা> — জিজ্ঞেস না করে সরাসরি সেভ\n{pn} apply — শেষ প্যাচ সেভ করো (reply না দিলেও হয়, ৩০ মিনিট পর্যন্ত থাকে)\n{pn} undo — শেষ সেভ ফিরিয়ে আনে\n{pn} check <file.js> — সিনট্যাক্স চেক\n{pn} provider / model — AI বদল\n{pn} provider gemini → এখন থেকে Gemini কাজ করবে (claude/gpt লিখলে ওটার নাম দাও)\n{pn} provider openhands → এখন থেকে আগে OpenHands, পরে অন্য AI\n{pn} models — Gemini key দিয়ে কোন মডেল চলে\n{pn} doctor — সব AI লাইভ টেস্ট\n{pn} key <provider> <key> — চ্যাট থেকেই key বসাও\n{pn} oh|gemini|claude|gpt <কাজ> — শুধু এই কাজটা ওই AI দিয়ে করাবে\n   যেমন: {pn} gemini money.js এর error ঠিক করো\n{pn} delegate <কাজ> — শুধু OpenHands conversation খুলে লিংক দেয়, সেভ করে না\n{pn} about — RS AI 1.0 কে বানিয়েছে\n{pn} status — সব অবস্থা\n🔒 ফিক্স শুধু এই সার্ভারে সেভ হয় — GitHub-এ পুশ হয় না"
+			bn: "{pn} <সমস্যা> — সমস্যা বুঝে ফিক্স দেয়\n{pn} last — logs/error.log এর নতুন এরর পড়ে ফিক্স করে\n{pn} <file.js> <কী করতে হবে> — এক ফাইল প্যাচ\n{pn} auto <সমস্যা> — জিজ্ঞেস না করে সরাসরি সেভ\n{pn} apply — শেষ প্যাচ সেভ করো (reply না দিলেও হয়, ৩০ মিনিট পর্যন্ত থাকে)\n{pn} undo — শেষ সেভ ফিরিয়ে আনে\n{pn} check <file.js> — সিনট্যাক্স চেক\n{pn} provider / model — AI বদল\n{pn} provider gemini → এখন থেকে Gemini কাজ করবে (claude/gpt লিখলে ওটার নাম দাও)\n{pn} provider openhands → OpenHands এজেন্ট চালু (নিজের LLM key লাগবে)\n{pn} models — Gemini key দিয়ে কোন মডেল চলে\n{pn} doctor — সব AI লাইভ টেস্ট\n{pn} key <provider> <key> — চ্যাট থেকেই key বসাও\n{pn} oh|gemini|claude|gpt <কাজ> — শুধু এই কাজটা ওই AI দিয়ে করাবে\n   যেমন: {pn} gemini money.js এর error ঠিক করো\n{pn} delegate <কাজ> — শুধু OpenHands conversation খুলে লিংক দেয়, সেভ করে না\n{pn} about — RS AI 1.0 কে বানিয়েছে\n{pn} status — সব অবস্থা\n🔒 ফিক্স শুধু এই সার্ভারে সেভ হয় — GitHub-এ পুশ হয় না"
 		}
 	},
 
@@ -1348,6 +1412,7 @@ return ask({ message, event, commandName, text: task, engine });
 		pingProvider, doctorText, loadKeys, setKey, clearKey, keysFile,
 		askOpenHands, startOpenHandsConversation, isRepairTask, assistantText, openhandsBase,
 		askProvider, askOpenAICompatible, conversationStatus, ENGINE_ALIASES, engineLabel, maskNames,
-		withDeadline, budgetMs, requestTimeoutMs, openhandsBrokenReason, markOpenhandsBroken
+		withDeadline, budgetMs, requestTimeoutMs, openhandsBrokenReason, markOpenhandsBroken,
+		openhandsEnabled, openhandsFirstOf, fuzzyFiles, resolveNamedFiles
 	}
 };
