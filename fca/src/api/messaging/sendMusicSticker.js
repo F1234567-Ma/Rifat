@@ -220,8 +220,27 @@ module.exports = function (defaultFuncs, api, ctx) {
       if ((wantMode === "sticker" || wantMode === "both") && !t.raw_song_id)
         throw new Error("sendMusicSticker: no real Messenger song_id for \"" + (t.title || "") +
           "\" — sticker not sent (would render as text/wrong song)");
-      const url = t && (t.audioUrl || t.progressive_download_url || t.url);
-      if (!url) throw new Error("sendMusicSticker: pass a searchMusic result or a track with a playable audio URL");
+      let url = t && (t.audioUrl || t.progressive_download_url || t.url);
+      // Sticker needs only the song_id — never block it on a
+      // missing download URL (typeahead nodes for licensed tracks
+      // often have none; "Chondo" live fail 2026-12-29). Audio
+      // mode: re-search the SAME title for a copy carrying a URL
+      // (FB_CAMERA copy usually has progressive_download) before
+      // giving up; exact title only, never a different variant.
+      if (!url && wantMode !== "sticker" && typeof api.searchMusic === "function") {
+        try {
+          const found = await api.searchMusic(
+            ((t.title || "") + " " + (t.artist || "")).trim(), { limit: 20 });
+          const m = (found || []).find(x => norm(x.title) === norm(t.title) &&
+            (x.audioUrl || x.progressive_download_url || x.url));
+          if (m) url = m.audioUrl || m.progressive_download_url || m.url;
+        } catch (e) {
+          console.error("[fca-music] audio URL lookup failed:", e && (e.message || e));
+        }
+      }
+      if (!url && wantMode !== "sticker")
+        throw new Error("sendMusicSticker: no playable audio URL for \"" + (t.title || "") +
+          "\" — audio not sent (song exists, download unavailable, retry)");
       const title = t.title || "", artist = t.artist || "";
       const caption = artist ? title + " — " + artist : title;
       const songId = t.raw_song_id || t.songId || t.song_id || t.audio_cluster_id || t.id; // sticker/both: raw only (checked above)

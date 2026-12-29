@@ -30,7 +30,15 @@ function toTrack(a) {
   if (!a || typeof a !== "object") return null;
   const audioUrl = audioUrlOf(a);
   const id = a.id != null ? String(a.id) : (a.song_id != null ? String(a.song_id) : null);
-  if (!audioUrl || !id) return null;
+  // Do NOT require audioUrl: typeahead nodes for licensed tracks
+  // often carry song_id/title/artist with no progressive_download
+  // (app picker shows them, e.g. "Chondo" — Shiekh Sadi, live
+  // not-found 2026-12-29 while the app search listed it first).
+  // Dropping those nodes made search report merged=0 / "pawa gelo
+  // na" for songs that exist. Sticker send needs only song_id;
+  // audio send re-searches for a copy with a URL (sendMusicSticker).
+  if (!id) return null;
+  if (!audioUrl && a.song_id == null) return null;
   return {
     id, songId: a.song_id != null ? String(a.song_id) : id,
     audio_cluster_id: a.song_id != null ? String(a.song_id) : (a.audio_cluster_id != null ? String(a.audio_cluster_id) : id),
@@ -50,9 +58,14 @@ function collect(root) {
   let visited = 0;
   (function walk(node) {
     if (!node || typeof node !== "object" || visited++ > 20000) return;
-    if (!Array.isArray(node) && (node.__typename === "AudioAsset" || (audioUrlOf(node) && (textOf(node.title) || textOf(node.display_title))))) {
+    if (!Array.isArray(node) && (node.__typename === "AudioAsset" ||
+        ((audioUrlOf(node) || node.song_id != null) &&
+         (textOf(node.title) || textOf(node.display_title))))) {
       const t = toTrack(node);
-      if (t && !seen.has(t.id)) { seen.add(t.id); out.push(t); }
+      // Dedupe on id+title: distinct variants (Chondo vs Chondo
+      // (Lofi)) can share a cluster id and must both survive.
+      const key = t && (t.id + "|" + t.title.toLowerCase());
+      if (t && !seen.has(key)) { seen.add(key); out.push(t); }
     }
     for (const k of Object.keys(node)) walk(node[k]);
   })(root);
@@ -150,6 +163,10 @@ function variants(text) {
   // no title containing the word; subgenre search texts reach
   // tracks actually titled "... Phonk".
   if (text.toLowerCase() === "phonk") { add("drift phonk"); add("brazilian phonk"); }
+  // Typeahead is prefix-based; a full single word sometimes
+  // returns empty while its prefix lists the song (only tried
+  // after the original + descriptor variants fail).
+  if (words.length === 1 && words[0].length >= 5) add(words[0].slice(0, -1));
   const longest = words.slice().sort((a, b) => b.length - a.length)[0];
   if (longest && longest.length > 3) add(longest);
   return out;
@@ -291,12 +308,18 @@ module.exports = function (defaultFuncs, api, ctx) {
         (score(b, qTokens) - score(a, qTokens)) ||
         (exactTitle(b) - exactTitle(a)) ||
         ((b.raw_song_id ? 1 : 0) - (a.raw_song_id ? 1 : 0)) ||
+        ((b.audioUrl ? 1 : 0) - (a.audioUrl ? 1 : 0)) ||
         (Math.abs(tokens(a.title).length - qTokens.length) -
          Math.abs(tokens(b.title).length - qTokens.length)));
       if (text && !relevant.length)
         console.log("[fca-music] not-found \"" + text + "\" merged=" + merged.length +
           " best=" + bestScore() + "/" + threshold +
           " sample=[" + merged.slice(0, 5).map(t => t.title).join(" | ") + "]");
+      else if (text && relevant.length)
+        console.log("[fca-music] found \"" + text + "\" merged=" + merged.length +
+          " chosen=\"" + relevant[0].title + " — " + relevant[0].artist +
+          "\" raw_song_id=" + (relevant[0].raw_song_id ? "yes" : "no") +
+          " audioUrl=" + (relevant[0].audioUrl ? "yes" : "no"));
       if (process.env.FCA_MUSIC_DEBUG)
         console.log("[fca-music] top=" + relevant.slice(0, 5)
           .map(t => t.title + " — " + t.artist + "(" + score(t, qTokens) + ")").join(" | "));
