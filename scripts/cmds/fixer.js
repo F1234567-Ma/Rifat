@@ -447,7 +447,6 @@ async function geminiAttempt(key, models, history) {
 				res = await sendGemini(key, model, history);
 			} catch (e) {
 				lastError = e;
-				if (e.response?.status === 402) creditsMissing = e;
 				const status = e.response?.status;
 				if (status === 404) break;
 				if (![429, 500, 502, 503, 504].includes(status)) throw e;
@@ -470,7 +469,9 @@ async function askGemini(key, model, history) {
 	let known = [];
 	try { known = await discoverGeminiModels(key); } catch { /* offline: rely on the defaults */ }
 
-	const first = [...new Set([model, ...known, ...GEMINI_DEFAULT_MODELS])].filter(Boolean);
+	// every miss costs a request, so try the configured model plus the two best
+	// live ones instead of walking the whole catalogue
+	const first = [...new Set([model, ...known, ...GEMINI_DEFAULT_MODELS])].filter(Boolean).slice(0, 3);
 	let { res, lastError } = await geminiAttempt(key, first, history);
 
 	if (!res) {
@@ -562,17 +563,20 @@ async function askAI(history, { engine = "" } = {}) {
 	const openhandsFirst = !explicitChat && (chosen === "openhands" || openhandsFirstOf());
 	const task = [...history].reverse().find(m => m.role === "user")?.content;
 
-	// OpenHands fixes multi-file bugs better than any chat model, so give it the job first
-	if (openhandsFirst && apiKeyOf("openhands") && isRepairTask(task)) {
+	// OpenHands fixes multi-file bugs better than any chat model, so give it the job
+	// first — unless its account just failed, which would only waste the budget
+	const cloudBroken = openhandsBrokenReason();
+	if (openhandsFirst && apiKeyOf("openhands") && !cloudBroken && isRepairTask(task)) {
 		try {
-			const waitMs = (Number(fixerConfig()?.openhandsWaitSeconds) || 240) * 1000;
-			const result = await askOpenHands(task, { waitMs });
+			const waitMs = (Number(fixerConfig()?.openhandsWaitSeconds) || 60) * 1000;
+			const result = await withDeadline(askOpenHands(task, { waitMs }), waitMs + 30000, "OpenHands");
 			if (result.text) {
-				setState({ lastProvider: "openhands", lastError: "" });
+				setState({ lastProvider: "openhands", lastError: "", openhandsBrokenAt: 0 });
 				return { text: result.text, provider: "openhands", url: result.url };
 			}
 		} catch (e) {
-			setState({ lastError: `openhands: ${String(e.message).slice(0, 120)}` });
+			if (e.openhandsAuth) markOpenhandsBroken(e.message);
+			setState({ lastError: `openhands: ${String(e.message).slice(0, 160)}` });
 		}
 	}
 
@@ -582,12 +586,12 @@ async function askAI(history, { engine = "" } = {}) {
 	const failures = [];
 	for (const provider of chain) {
 		try {
-			const text = await askProvider(provider, history);
+			const text = await withDeadline(askProvider(provider, history), requestTimeoutMs(), `${engineLabel(provider)} উত্তর`);
 			setState({ lastProvider: provider, lastError: "" });
 			return { text, provider };
 		} catch (e) {
 			const reason = e.response?.data?.error?.message || e.response?.data?.message || e.message;
-			failures.push(`${provider}: ${String(reason).slice(0, 120)}`);
+			failures.push(`${engineLabel(provider)}: ${String(reason).slice(0, 120)}`);
 			setState({ lastError: failures[failures.length - 1] });
 			// 400/403 is usually one engine's key or model name; the next
 			// engine in the chain may still answer, so keep going.
@@ -615,7 +619,11 @@ async function pingProvider(provider) {
 				headers: { Authorization: `Bearer ${key}` },
 				timeout: 30000
 			});
-			return { ok: true, note: `${Date.now() - started}ms` };
+			// the key can be valid while the account has no LLM of its own
+			const broken = openhandsBrokenReason();
+			return broken
+				? { ok: false, note: `key ঠিক আছে, কিন্তু conversation ফেল করছে — ${broken}` }
+				: { ok: true, note: `${Date.now() - started}ms · LLM key শুধু কাজ চালালেই বোঝা যাবে` };
 		}
 		if (provider === "anthropic") {
 			await axios.post("https://api.anthropic.com/v1/messages", {
@@ -768,38 +776,56 @@ async function conversationStatus(conversationId) {
 	return "";
 }
 
-async function askOpenHands(task, { waitMs = 300000, settleMs = 30000 } = {}) {
-	// the cloud agent has no idea about our reply format unless we spell it out
-    const brief = `${SYSTEM}\n\n--- পরিবেশ ---\nতোমার sandbox-এ এই রেপো নেই, workspace খালি। ls, find, cat, git দিয়ে ফাইল খুঁজতে যেও না — যা দরকার সব নিচের কাজের অংশে দেওয়া আছে।\n\n--- কাজ ---\n${task}\n\n--- ফরম্যাট ---\nকম কথা, বেশি কাজ: সর্বোচ্চ ৩-৪ লাইন ব্যাখ্যা, তারপর সরাসরি ফাইল। ফাইল বদলালে পুরো ফাইলটা অবশ্যই <<<FILE path>>> ... <<<END>>> ব্লকে দাও, markdown fence দিও না। ফাইল না পেলে অজুহাত দিও না — দয়া করে যেটুকু কোড দেওয়া আছে সেটাই ঠিক করে দাও।`;
-	const { conversationId, url } = await startOpenHandsConversation(brief);
-	const base = openhandsBase();
-	const deadline = Date.now() + waitMs;
-	let answer = "";
-	let stableSince = 0;
+async function askOpenHands(task, { waitMs = 60000, settleMs = 15000 } = {}) {
+        // the cloud agent has no idea about our reply format unless we spell it out
+        const brief = `${SYSTEM}\n\n--- পরিবেশ ---\nতোমার sandbox-এ এই রেপো নেই, workspace খালি। ls, find, cat, git দিয়ে ফাইল খুঁজতে যেও না — যা দরকার সব নিচের কাজের অংশে দেওয়া আছে।\n\n--- কাজ ---\n${task}\n\n--- ফরম্যাট ---\nকম কথা, বেশি কাজ: সর্বোচ্চ ৩-৪ লাইন ব্যাখ্যা, তারপর সরাসরি ফাইল। ফাইল বদলালে পুরো ফাইলটা অবশ্যই <<<FILE path>>> ... <<<END>>> ব্লকে দাও, markdown fence দিও না। ফাইল না পেলে অজুহাত দিও না — দয়া করে যেটুকু কোড দেওয়া আছে সেটাই ঠিক করে দাও।`;
+        const { conversationId, url } = await startOpenHandsConversation(brief);
+        const base = openhandsBase();
+        const deadline = Date.now() + waitMs;
+        let answer = "";
+        let stableSince = 0;
+        let status = "";
 
-	while (Date.now() < deadline) {
-		try {
-			const events = await axios.get(`${base}/api/v1/conversation/${conversationId}/events/search`, {
-				params: { limit: 100, sort_order: "TIMESTAMP_DESC" },
-				headers: openhandsHeaders(),
-				timeout: 30000
-			});
-			const latest = (events.data?.items || []).map(assistantText).find(Boolean) || "";
-			if (latest && latest !== answer) {
-				answer = latest;
-				stableSince = Date.now();
-			}
-		} catch { /* keep polling */ }
+        while (Date.now() < deadline) {
+                try {
+                        const events = await axios.get(`${base}/api/v1/conversation/${conversationId}/events/search`, {
+                                params: { limit: 100, sort_order: "TIMESTAMP_DESC" },
+                                headers: openhandsHeaders(),
+                                timeout: 20000
+                        });
+                        const items = events.data?.items || [];
+                        // a dead LLM key fails the whole run inside a second; waiting the
+                        // full budget for an answer that will never come is what made
+                        // *fixer sit on ⌛ for minutes
+                        const failure = items.find(e => /ErrorEvent$/.test(String(e.kind || "")));
+                        if (failure) {
+                                const reason = failure.detail || failure.code || "OpenHands conversation failed";
+                                const err = new Error(reason);
+                                err.openhandsFailure = reason;
+                                err.openhandsAuth = /LLMAuth|invalid or has expired|api key/i.test(reason);
+                                throw err;
+                        }
+                        const latest = items.map(assistantText).find(Boolean) || "";
+                        if (latest && latest !== answer) {
+                                answer = latest;
+                                stableSince = Date.now();
+                        }
+                } catch (e) {
+                        if (e.openhandsFailure) throw e;
+                        /* polling error: keep trying until the deadline */
+                }
 
-		const status = await conversationStatus(conversationId);
-		const finished = ["finished", "idle", "stopped", "error", "failed"].includes(status);
-		if (answer && (finished || Date.now() - stableSince > settleMs)) return { text: answer, url, conversationId };
+                status = await conversationStatus(conversationId);
+                const finished = ["finished", "idle", "stopped", "error", "failed"].includes(status);
+                if (answer && (finished || Date.now() - stableSince > settleMs)) return { text: answer, url, conversationId };
+                if (!answer && ["error", "failed"].includes(status))
+                        throw new Error(`OpenHands রান ফেল করেছে (${status})`);
 
-		await new Promise(r => setTimeout(r, 6000));
-	}
+                await new Promise(r => setTimeout(r, 4000));
+        }
 
-	if (answer) return { text: answer, url, conversationId };
-	throw new Error(`OpenHands এখনো কাজ করছে, এখানে দেখো → ${url}`);
+        if (answer) return { text: answer, url, conversationId };
+        throw new Error(`OpenHands ${Math.round(waitMs / 1000)} সেকেন্ডে উত্তর দেয়নি, এখানে দেখো → ${url}`);
 }
 
 function isRepairTask(text) {
@@ -976,14 +1002,64 @@ function maskNames(text) {
 	return String(text || "").replace(ENGINE_NAMES, word => engineLabel(word.toLowerCase() === "openhands" ? "openhands" : "chat"));
 }
 
+function requestTimeoutMs() {
+        const n = Number(fixerConfig()?.requestSeconds);
+        return (Number.isFinite(n) && n > 0 ? n : 120) * 1000;
+}
+
+function budgetMs() {
+        const n = Number(fixerConfig()?.deadlineSeconds);
+        return (Number.isFinite(n) && n > 0 ? n : 240) * 1000;
+}
+
+// nothing in a chat command may run past this, or the user only sees ⌛
+function withDeadline(promise, ms, label) {
+        let timer;
+        return Promise.race([
+                promise.then(v => { clearTimeout(timer); return v; }, e => { clearTimeout(timer); throw e; }),
+                new Promise((_, reject) => {
+                        timer = setTimeout(() => {
+                                const err = new Error(`${label || "কাজ"} ${Math.round(ms / 1000)} সেকেন্ডে শেষ হয়নি`);
+                                err.timedOut = true;
+                                reject(err);
+                        }, ms);
+                })
+        ]);
+}
+
+// an OpenHands conversation dies at once when the cloud account has no LLM key,
+// so remember that for a while instead of spending every reply on it
+function markOpenhandsBroken(reason) {
+        setState({ openhandsBrokenAt: Date.now(), openhandsBrokenReason: String(reason || "").slice(0, 220) });
+}
+
+function openhandsBrokenReason() {
+        const st = getState();
+        if (!st.openhandsBrokenAt) return "";
+        if (Date.now() - Number(st.openhandsBrokenAt) > 10 * 60 * 1000) return "";
+        return String(st.openhandsBrokenReason || "OpenHands শেষবার ফেল করেছে");
+}
+
 async function ask({ message, event, commandName, text, history = [], wantLog = false, auto = false, engine = "" }) {
 	const react = (emoji) => Promise.resolve(message.reaction?.(emoji, event.messageID)).catch(() => { });
 	await react("⏳");
 
+	// a silent ⌛ reads as a dead command, so keep the chat alive while the
+	// engines think, and never let the whole call run past the budget
+	const startedAt = Date.now();
+	let pings = 0;
+	const ping = setInterval(() => {
+		if (pings >= 3) return;
+		pings++;
+		const secs = Math.round((Date.now() - startedAt) / 1000);
+		Promise.resolve(message.reply(`⏳ কাজ চলছে… ${secs} সেকেন্ড (বড় ফাইল হলে একটু সময় লাগে)`)).catch(() => { });
+	}, 30000);
+	if (ping.unref) ping.unref();
+
 	try {
 		const prompt = await buildPrompt({ text, reply: history.length ? null : event.messageReply, wantLog });
 		const nextHistory = [...history, { role: "user", content: prompt }];
-		const { text: answer, provider } = await askAI(nextHistory, { engine });
+		const { text: answer, provider } = await withDeadline(askAI(nextHistory, { engine }), budgetMs(), "AI উত্তর");
 		nextHistory.push({ role: "assistant", content: answer });
 
 		const files = parseFiles(answer);
@@ -995,12 +1071,14 @@ const body = `${fellBack}${answer.replace(/<<<FILE[\s\S]*?<<<END>>>/g, "").trim(
 			global.GoatBot?.onReply?.set(sent?.messageID, {
 				commandName, author: event.senderID, history: nextHistory.slice(-6), pending: null
 			});
+			clearInterval(ping);
 			await react("✅");
 			return;
 		}
 
 		if (auto) {
 			const result = applyFiles(files);
+			clearInterval(ping);
 			await message.reply(`${body}\n\n${files.map(f => `📄 ${f.name}`).join("\n")}\n\n${resultText(result)}`);
 			await react(result.ok ? "✅" : "❌");
 			return;
@@ -1019,10 +1097,17 @@ const body = `${fellBack}${answer.replace(/<<<FILE[\s\S]*?<<<END>>>/g, "").trim(
 		global.GoatBot?.onReply?.set(sent.messageID, {
 			commandName, author: event.senderID, history: nextHistory.slice(-6), pending: files
 		});
+		clearInterval(ping);
 		await react("✅");
 	} catch (e) {
+		clearInterval(ping);
+		const broken = e.timedOut ? openhandsBrokenReason() : "";
+		const note = broken ? `\n☁️ OpenHands: ${maskNames(broken)}` : "";
+		if (e.timedOut)
+			return message.reply(`⏱️ ${maskNames(e.message)}${note}\n🔁 আবার ছোট করে বলো, বা *fixer status দিয়ে কোন ইঞ্জিন চালু আছে দেখো${FOOTER}`)
+				.catch(() => { });
 		// every inline model failed: hand the job to OpenHands instead of dying
-		if (apiKeyOf("openhands") && isRepairTask(text)) {
+		if (apiKeyOf("openhands") && !openhandsBrokenReason() && isRepairTask(text)) {
 			try {
 				const res = await delegateToOpenHands(`${text || "বটের এরর ঠিক করো"}\n\nThe bot runs on its own host (Railway/pm2). Never run git commit, git push, gh, or open a pull request: the owner publishes by hand. Reply with the complete fixed file(s) inside <<<FILE path>>> ... <<<END>>> blocks so the bot can write them locally.`);
 				await react("☁️");
@@ -1030,10 +1115,10 @@ const body = `${fellBack}${answer.replace(/<<<FILE[\s\S]*?<<<END>>>/g, "").trim(
 			} catch { /* fall through to the plain error */ }
 		}
 		await react("❌");
-		const hint = apiKeyOf("anthropic") || apiKeyOf("openai")
+		const hint = apiKeyOf("anthropic") || apiKeyOf("openai") || apiKeyOf("gemini")
 			? ""
 			: "\n💡 আরেকটা ইঞ্জিনের key বসালে (config.json → fixer.keys) এরর অনেক কম হবে";
-		await message.reply(`❌ ${maskNames(e.response?.data?.error?.message || e.message)}${hint}${FOOTER}`);
+		await message.reply(`❌ ${maskNames(e.response?.data?.error?.message || e.message)}${note}${hint}${FOOTER}`);
 	}
 }
 
@@ -1049,15 +1134,17 @@ function statusText() {
 	const chain = providerChain();
 const cloudFirst = provider === "openhands" || (openhandsFirstOf() && Boolean(apiKeyOf("openhands")));
 const order = cloudFirst ? ["openhands", ...chain] : chain;
+	const explain = openhandsBrokenReason();
+
 	return `🤖 𝗥𝗦 𝗔𝗜 1.0
 provider: ${provider} | model: ${modelOf(provider)} | key: ${keyLabel}
 ${lines.join("\n")}
 🔗 হবে এই ক্রমে: ${order.length ? [...new Set(order.map(engineLabel))].join(" → ") : "কোনো key নেই"}
-🧑‍💻 ${engineLabel("openhands")} first: ${cloudFirst ? `on · ${Number(fixerConfig()?.openhandsWaitSeconds) || 240}s` : "off"}
+🧑‍💻 ${engineLabel("openhands")} first: ${cloudFirst ? `on · ${Number(fixerConfig()?.openhandsWaitSeconds) || 60}s` : "off"}
 🎯 একবারের জন্য: fixer oh|gemini|claude|gpt <কাজ>
 📌 যেমন: fixer provider gemini | fixer oh money.js এর error ঠিক করো
 📋 বদলাতে: fixer provider <name> | fixer model <name>
-🗂 ব্যাকআপ: ${backups ? `${backups} সেট` : "নেই"}`;
+🗂 ব্যাকআপ: ${backups ? `${backups} সেট` : "নেই"}${explain ? `\n☁️ OpenHands: ${explain}` : ""}`;
 }
 
 const IDENTITY_RE = /(কে বানাইছে|কে বানিয়েছে|কে তৈরি|তোমার ডেভেলপার|ডেভেলপার কে|মালিক কে|তুমি কে|তুই কে|আপনি কে|who (made|built|created|developed) you|your (developer|creator|owner)|who are you|what(?:'s| is) your name)/i;
@@ -1260,6 +1347,7 @@ return ask({ message, event, commandName, text: task, engine });
 		askGemini, discoverGeminiModels, geminiScore, GEMINI_DEFAULT_MODELS,
 		pingProvider, doctorText, loadKeys, setKey, clearKey, keysFile,
 		askOpenHands, startOpenHandsConversation, isRepairTask, assistantText, openhandsBase,
-		askProvider, askOpenAICompatible, conversationStatus, ENGINE_ALIASES, engineLabel, maskNames
+		askProvider, askOpenAICompatible, conversationStatus, ENGINE_ALIASES, engineLabel, maskNames,
+		withDeadline, budgetMs, requestTimeoutMs, openhandsBrokenReason, markOpenhandsBroken
 	}
 };
